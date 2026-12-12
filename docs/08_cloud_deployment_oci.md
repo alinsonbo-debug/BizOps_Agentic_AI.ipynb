@@ -4,7 +4,7 @@ How the platform is built, deployed and scaled. The structure mirrors the "GitHu
 
 ```mermaid
 flowchart LR
-  S1["① GitHub<br/>Develop<br/>source · version control · PRs"] --> S2["② GitHub Actions<br/>Automate build &amp; test<br/>113 tests × SQLite+PostgreSQL"]
+  S1["① GitHub<br/>Develop<br/>source · version control · PRs"] --> S2["② GitHub Actions<br/>Automate build &amp; test<br/>114 tests × SQLite+PostgreSQL"]
   S2 --> S3["③ Docker<br/>Package<br/>multi-stage, non-root image"]
   S3 --> S4["④ OCI Container Registry<br/>Store securely<br/>private repo, SHA tags, scan"]
   S4 --> S5["⑤ OCI / OKE<br/>Deploy &amp; run<br/>Kubernetes, PostgreSQL, Vault"]

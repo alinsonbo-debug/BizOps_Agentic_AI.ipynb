@@ -32,11 +32,14 @@ def main(argv: list[str] | None = None) -> int:
     configure()
 
     if a.cmd == "migrate":
-        workflows.migrate()
+        with db.setup_lock():
+            workflows.migrate()
         print(json.dumps({"migrated": True, "dialect": db.dialect()}))
     elif a.cmd == "seed":
-        workflows.migrate()
-        print(json.dumps({"seeded": workflows.seed_demo(reset=a.reset) or "skipped (data present)"}))
+        with db.setup_lock():
+            workflows.migrate()
+            seeded = workflows.seed_demo(reset=a.reset)
+        print(json.dumps({"seeded": seeded or "skipped (data present)"}))
     elif a.cmd == "report":
         r = workflows.weekly_report(a.week_end, requested_by="cronjob")
         print(json.dumps({k: r[k] for k in ("run_id", "report_id", "status", "mode", "writer", "archive_uri")}))

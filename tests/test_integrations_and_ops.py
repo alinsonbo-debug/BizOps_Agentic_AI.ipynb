@@ -193,3 +193,23 @@ class TestManageCLI:
         assert manage.main(["report"]) == 0
         out = capsys.readouterr().out
         assert '"database": "ok"' in out and "skipped" in out and '"status": "published"' in out
+
+
+def test_concurrent_bootstrap_is_safe(tmp_path):
+    """Regression: two uvicorn workers starting together used to both seed the database
+    (UNIQUE constraint failed) and crash the server. The setup lock serialises them."""
+    import os
+    import subprocess
+    import sys
+    code = "from app import workflows; workflows.bootstrap()"
+    env = {**os.environ, "BIZOPS_DB_PATH": str(tmp_path / "race.db"), "DATABASE_URL": "",
+           "BIZOPS_ARCHIVE_DIR": str(tmp_path / "arch"), "LLM_MODEL": ""}
+    root = str(__import__("pathlib").Path(__file__).resolve().parent.parent)
+    procs = [subprocess.Popen([sys.executable, "-c", code], cwd=root, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(3)]
+    results = [p.communicate(timeout=180) + (p.returncode,) for p in procs]
+    assert all(rc == 0 for _, _, rc in results), [err.decode()[-500:] for _, err, rc in results if rc]
+    import sqlite3
+    c = sqlite3.connect(tmp_path / "race.db")
+    assert c.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 240
+    assert c.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 1  # seeded exactly once

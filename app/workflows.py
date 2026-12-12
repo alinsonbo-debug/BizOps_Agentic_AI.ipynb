@@ -388,6 +388,9 @@ def seed_demo(reset: bool = False) -> dict:
 
 
 def bootstrap(reset: bool = False) -> dict:
-    """Local/Colab convenience: migrate + demo seed in one call."""
-    migrate()
-    return seed_demo(reset=reset)
+    """Local/Colab/compose convenience: migrate + demo seed in one call. Runs under a
+    cross-process lock: with several uvicorn workers only the first one seeds, the
+    others wait and then find the data already present."""
+    with db.setup_lock():
+        migrate()
+        return seed_demo(reset=reset)

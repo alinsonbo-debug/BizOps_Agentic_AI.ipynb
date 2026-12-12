@@ -1,6 +1,6 @@
 # 5. Testing and validation report
 
-Run with `pytest -q`. Current result: **113 passed on SQLite and 113 passed on PostgreSQL 16** (`BIZOPS_TEST_DATABASE_URL=...`), in about 3–6 s. CI runs the suite against both engines (Python 3.11 and 3.12) on every push, then builds and smoke-tests the container, validates the Kubernetes manifests and runs `terraform validate`.
+Run with `pytest -q`. Current result: **114 passed on SQLite and 114 passed on PostgreSQL 16** (`BIZOPS_TEST_DATABASE_URL=...`), in about 3–6 s. CI runs the suite against both engines (Python 3.11 and 3.12) on every push, then builds and smoke-tests the container, validates the Kubernetes manifests and runs `terraform validate`.
 
 ## 5.1 Test levels (V-Model right-hand side)
 | Level | Verifies | Suite | Tests |
@@ -54,3 +54,6 @@ Run with `pytest -q`. Current result: **113 passed on SQLite and 113 passed on P
 | 13 | Mobile screenshot | KPI tiles overflowed a 390 px viewport | `minmax(0,1fr)` grid and wrapping labels |
 | 14 | Terraform layout check | Trailing-comment alignment would fail `terraform fmt -check` | Re-aligned |
 | 15 | Manifest validation | Staging JSON patch used `replace` on a field the base does not define | Changed to `add`; config moved to `configMapGenerator` |
+| 16 | First GitHub Actions run | `trivy-action@0.28.0` tag no longer exists (tags now `v`-prefixed); CD's reused CI run cancelled the standalone CI run (shared concurrency group) | Pinned `v0.36.0` (every action tag verified); workflow name added to the concurrency group |
+| 17 | hadolint in CI | DL3045 `COPY` without `WORKDIR`; DL3013 unpinned `pip install --upgrade pip` | `WORKDIR /build`; upgrade removed |
+| 18 | CI container smoke test | Two uvicorn workers seeded the database concurrently, raising `UNIQUE constraint failed`, and the server exited | Cross-process `setup_lock` (SQLite flock / PostgreSQL advisory lock) around migrate + seed; regression test starts 3 processes at once |

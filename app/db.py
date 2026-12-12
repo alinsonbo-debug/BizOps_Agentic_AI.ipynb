@@ -178,6 +178,35 @@ def reset_schema() -> None:
             f.unlink()
 
 
+@contextmanager
+def setup_lock(key: int = 4_242_001) -> Iterator[None]:
+    """Cross-process exclusive lock for schema/seed work, so several API workers, replicas
+    or Jobs starting together never initialise the database concurrently.
+    SQLite: flock on a sibling .lock file. PostgreSQL: session-level advisory lock."""
+    if is_postgres():
+        conn = connect()
+        try:
+            conn.execute("SELECT pg_advisory_lock(?)", (key,))
+            conn.commit()
+            yield
+        finally:
+            try:
+                conn.execute("SELECT pg_advisory_unlock(?)", (key,))
+                conn.commit()
+            finally:
+                conn.close()
+        return
+    import fcntl
+    path = _db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def ping() -> bool:
     try:
         with session() as conn:
