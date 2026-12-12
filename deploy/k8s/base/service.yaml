@@ -1,0 +1,24 @@
+# Internal OCI Load Balancer (flexible shape) in the private LB subnet. Only the public
+# API Gateway can reach it (security list), so all traffic gets TLS + rate limiting at the edge.
+apiVersion: v1
+kind: Service
+metadata:
+  name: bizops-api
+  labels:
+    app.kubernetes.io/name: bizops-api
+  annotations:
+    oci.oraclecloud.com/load-balancer-type: "lb"
+    service.beta.kubernetes.io/oci-load-balancer-internal: "true"
+    service.beta.kubernetes.io/oci-load-balancer-shape: "flexible"
+    service.beta.kubernetes.io/oci-load-balancer-shape-flex-min: "10"
+    service.beta.kubernetes.io/oci-load-balancer-shape-flex-max: "100"
+    service.beta.kubernetes.io/oci-load-balancer-security-list-management-mode: "None"
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: bizops-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

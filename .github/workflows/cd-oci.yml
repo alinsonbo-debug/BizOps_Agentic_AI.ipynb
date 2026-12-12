@@ -1,0 +1,177 @@
+# From code to cloud: GitHub -> GitHub Actions -> Docker -> OCI Container Registry -> OKE
+#
+# Required GitHub secrets (Settings > Secrets and variables > Actions):
+#   OCI_CLI_USER, OCI_CLI_TENANCY, OCI_CLI_FINGERPRINT, OCI_CLI_KEY_CONTENT, OCI_CLI_REGION
+#   OCI_COMPARTMENT_OCID, OCI_AUTH_TOKEN (OCIR), OKE_CLUSTER_OCID, OCI_VAULT_OCID
+# Optional Docker Hub mirror (public portfolio copy of each release):
+#   variable DOCKERHUB_USERNAME = bashir113, secret DOCKERHUB_TOKEN (Docker Hub personal access token)
+# Required GitHub variables:
+#   OCI_SECRET_PREFIX (terraform output secret_name_prefix, e.g. "bizops-prod-"),
+#   OCI_REPORTS_BUCKET (terraform output reports_bucket)
+# Environments: "staging" and "production" (add required reviewers to production for a manual gate).
+name: CD - build, push to OCIR, deploy to OKE
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md", "notebooks/**"]
+  workflow_dispatch:
+    inputs:
+      skip_staging:
+        description: "Deploy straight to production (hotfix)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-oci
+  cancel-in-progress: false   # never interrupt a running deployment
+
+env:
+  OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
+  OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
+  OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
+  OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+  OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
+  REPO_NAME: bizops/bizops-api
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build-push:
+    name: Build & push image to OCIR (+ Docker Hub)
+    needs: ci
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get or create OCIR repository
+        id: get-ocir-repository
+        uses: oracle-actions/get-ocir-repository@v1.3.0
+        with:
+          name: ${{ env.REPO_NAME }}
+          compartment: ${{ secrets.OCI_COMPARTMENT_OCID }}
+
+      - name: Log in to OCIR
+        id: login-ocir
+        uses: oracle-actions/login-ocir@v1.3.0
+        with:
+          auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        env:
+          OCIR_REPO: ${{ steps.get-ocir-repository.outputs.repo_path }}
+        run: |
+          image="${OCIR_REPO}:${GITHUB_SHA::12}"
+          {
+            echo "image=${image}"
+            echo "tags<<EOF"
+            echo "${image}"
+            echo "${OCIR_REPO}:latest"
+            if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+              echo "docker.io/${DOCKERHUB_USERNAME}/bizops-agentic:${GITHUB_SHA::12}"
+              echo "docker.io/${DOCKERHUB_USERNAME}/bizops-agentic:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build & push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            VERSION=${{ github.ref_name }}-${{ github.run_number }}
+            GIT_SHA=${{ github.sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Block on CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  deploy-staging:
+    name: Deploy to OKE (staging)
+    needs: build-push
+    if: ${{ !inputs.skip_staging }}
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oracle-actions/configure-kubectl-oke@v1.5.0
+        with:
+          cluster: ${{ secrets.OKE_CLUSTER_OCID }}
+      - id: login-ocir
+        uses: oracle-actions/login-ocir@v1.3.0
+        with:
+          auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
+      - name: Install OCI CLI (Vault reads)
+        run: pip install --quiet oci-cli
+      - name: Deploy
+        env:
+          OCI_VAULT_OCID: ${{ secrets.OCI_VAULT_OCID }}
+          SECRET_PREFIX: ${{ vars.OCI_SECRET_PREFIX }}
+          OCIR_REGISTRY: ${{ steps.login-ocir.outputs.ocir_endpoint }}
+          OCIR_USERNAME: ${{ steps.login-ocir.outputs.ocir_username }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
+          REPORTS_BUCKET: ${{ vars.OCI_REPORTS_BUCKET }}
+        run: |
+          OCI_NAMESPACE="$(oci os ns get --query data --raw-output)"
+          export OCI_NAMESPACE
+          bash deploy/scripts/deploy_oke.sh staging "${{ needs.build-push.outputs.image }}"
+
+  deploy-production:
+    name: Deploy to OKE (production)
+    needs: [build-push, deploy-staging]
+    if: ${{ always() && needs.build-push.result == 'success' && (needs.deploy-staging.result == 'success' || inputs.skip_staging) }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oracle-actions/configure-kubectl-oke@v1.5.0
+        with:
+          cluster: ${{ secrets.OKE_CLUSTER_OCID }}
+      - id: login-ocir
+        uses: oracle-actions/login-ocir@v1.3.0
+        with:
+          auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
+      - name: Install OCI CLI (Vault reads)
+        run: pip install --quiet oci-cli
+      - name: Deploy
+        env:
+          OCI_VAULT_OCID: ${{ secrets.OCI_VAULT_OCID }}
+          SECRET_PREFIX: ${{ vars.OCI_SECRET_PREFIX }}
+          OCIR_REGISTRY: ${{ steps.login-ocir.outputs.ocir_endpoint }}
+          OCIR_USERNAME: ${{ steps.login-ocir.outputs.ocir_username }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
+          REPORTS_BUCKET: ${{ vars.OCI_REPORTS_BUCKET }}
+        run: |
+          OCI_NAMESPACE="$(oci os ns get --query data --raw-output)"
+          export OCI_NAMESPACE
+          bash deploy/scripts/deploy_oke.sh production "${{ needs.build-push.outputs.image }}"

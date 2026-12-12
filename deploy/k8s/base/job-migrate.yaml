@@ -1,0 +1,48 @@
+# Runs on every deploy BEFORE the new pods roll out (the workflow deletes the old Job first).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bizops-migrate
+  labels:
+    app.kubernetes.io/name: bizops-migrate
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bizops-migrate
+    spec:
+      serviceAccountName: bizops-api
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: bizops-api
+          command: ["python", "-m", "app.manage", "migrate"]
+          envFrom:
+            - configMapRef:
+                name: bizops-config
+            - secretRef:
+                name: bizops-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

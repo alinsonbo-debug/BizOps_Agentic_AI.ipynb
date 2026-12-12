@@ -1,0 +1,14 @@
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaa"
+compartment_ocid = "ocid1.compartment.oc1..aaaa"
+region           = "uk-london-1"
+environment      = "prod"
+admin_cidrs      = ["203.0.113.0/24"] # your office / VPN; GitHub-hosted runners need 0.0.0.0/0 or a private endpoint + self-hosted runner
+alert_email      = "ops@example.com"
+
+# Phase 2 (after first deploy): internal LB private IP from `kubectl -n bizops get svc bizops-api`
+# api_backend_ip   = "10.20.10.25"
+# dns_zone_name    = "example.com"
+# api_hostname     = "bizops.example.com"
+# api_certificate_ocid = "ocid1.certificate.oc1..aaaa"
+
+# Secrets: pass via environment, never commit: TF_VAR_anthropic_api_key, TF_VAR_openai_api_key, ...

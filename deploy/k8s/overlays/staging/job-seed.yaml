@@ -1,0 +1,43 @@
+# Staging only: load the demo dataset so testers and the demo video have realistic data.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bizops-seed
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      serviceAccountName: bizops-api
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: bizops-api
+          command: ["python", "-m", "app.manage", "seed"]
+          envFrom:
+            - configMapRef:
+                name: bizops-config
+            - secretRef:
+                name: bizops-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -1,0 +1,55 @@
+# Local production-like stack: PostgreSQL + one-shot migrate/seed + API.
+# Mirrors OKE: same image, same DATABASE_URL contract, migrations as a separate job.
+#   docker compose up --build        -> http://localhost:8000
+#   docker compose run --rm migrate python -m app.manage report
+# Or use the published image instead of building: set BIZOPS_IMAGE=bashir113/bizops-agentic:latest
+name: bizops
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://bizops:${POSTGRES_PASSWORD:-bizops-local-only}@db:5432/bizops
+  BIZOPS_MASTER_SECRET: ${BIZOPS_MASTER_SECRET:-local-dev-secret-change-me}
+  BIZOPS_API_KEYS: ${BIZOPS_API_KEYS:-admin-dev-key:admin,analyst-dev-key:analyst,viewer-dev-key:viewer}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  BIZOPS_AUTO_BOOTSTRAP: "false"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: bizops
+      POSTGRES_USER: bizops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bizops-local-only}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bizops -d bizops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    image: ${BIZOPS_IMAGE:-bizops-agentic:local}
+    command: ["python", "-m", "app.manage", "seed"]   # migrate + demo data (skipped if data exists)
+    environment: *app-env
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: ${BIZOPS_IMAGE:-bizops-agentic:local}
+    environment: *app-env
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    read_only: true
+    tmpfs: ["/tmp"]
+    volumes: ["archive:/data"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  archive:

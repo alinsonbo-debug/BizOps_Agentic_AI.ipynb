@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.venv/
+.ipynb_checkpoints/
+
+# Local / account-specific configuration (never commit)
+deploy/oci-account.env
+deploy/terraform/oci/terraform.tfvars
+deploy/terraform/oci/backend.hcl
+deploy/terraform/oci/.terraform/
+deploy/terraform/oci/.terraform.lock.hcl
+deploy/terraform/oci/*.tfstate*
+deploy/terraform/oci/tfplan
+deploy/k8s/cicd-rbac.local.yaml

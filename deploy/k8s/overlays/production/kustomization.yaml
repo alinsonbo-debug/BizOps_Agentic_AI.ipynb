@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: bizops
+resources:
+  - namespace.yaml
+  - ../../base
+labels:
+  - pairs:
+      app.kubernetes.io/instance: production
+    includeSelectors: false
+patches:
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: bizops-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 12
+configMapGenerator:
+  - name: bizops-config
+    behavior: merge
+    envs:
+      - config.env          # the deploy workflow appends region / bucket / namespace values here
+images:
+  - name: bizops-api
+    newName: bizops-api
+    newTag: latest

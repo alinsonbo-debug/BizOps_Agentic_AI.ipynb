@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: bizops-staging
+resources:
+  - namespace.yaml
+  - ../../base
+  - job-seed.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/instance: staging
+    includeSelectors: false
+patches:
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: bizops-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3
+  - target:
+      kind: CronJob
+      name: bizops-weekly-report
+    patch: |-
+      - op: add
+        path: /spec/suspend
+        value: true
+configMapGenerator:
+  - name: bizops-config
+    behavior: merge
+    envs:
+      - config.env          # the deploy workflow appends region / bucket / namespace values here
+images:
+  - name: bizops-api
+    newName: bizops-api
+    newTag: latest

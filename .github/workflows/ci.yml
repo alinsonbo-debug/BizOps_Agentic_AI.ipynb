@@ -1,0 +1,134 @@
+# Step 2 - Automate build & test. Runs on every push / PR and is reused by the CD pipeline.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CREWAI_TELEMETRY_OPT_OUT: "true"
+  OTEL_SDK_DISABLED: "true"
+
+jobs:
+  test:
+    name: Tests (${{ matrix.database }}, py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12"]
+        database: [sqlite, postgres]
+        include:
+          - python: "3.11"
+            database: sqlite
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: bizops_test
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Unit, integration, agent-behaviour, API and KPI tests
+        env:
+          BIZOPS_TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql://postgres:ci@localhost:5432/bizops_test' || '' }}
+        run: pytest -q
+      - name: Smoke-run the weekly report workflow (CLI)
+        if: matrix.database == 'sqlite'
+        run: python run.py --reset --report
+
+  kubernetes-manifests:
+    name: Validate Kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install kubernetes-validate jsonpatch PyYAML
+      - name: Render overlays with kubectl kustomize
+        run: |
+          for env in staging production; do
+            kubectl kustomize deploy/k8s/overlays/$env > /tmp/$env.yaml
+            echo "$env: $(grep -c '^kind:' /tmp/$env.yaml) objects"
+          done
+      - name: Schema + hardening policy validation
+        run: python scripts/validate_k8s.py
+
+  terraform:
+    name: Terraform fmt + validate (OCI)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/terraform/oci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+
+  container:
+    name: Docker build + scan
+    runs-on: ubuntu-latest
+    needs: test
+    env:
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to Docker Hub (authenticated base-image pulls, avoids rate limits)
+        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: warning
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: bizops-agentic:ci
+          build-args: |
+            VERSION=ci
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Container smoke test (health, readiness, metrics)
+        run: |
+          docker run -d --name bizops -p 8000:8000 bizops-agentic:ci
+          for _ in $(seq 1 40); do curl -fsS localhost:8000/health && break; sleep 2; done
+          curl -fsS localhost:8000/ready
+          curl -fsS localhost:8000/metrics | grep bizops_database_up
+          docker inspect --format '{{.Config.User}}' bizops | grep -q 10001
+      - name: Vulnerability scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: bizops-agentic:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"   # report-only in CI; the CD pipeline blocks on CRITICAL

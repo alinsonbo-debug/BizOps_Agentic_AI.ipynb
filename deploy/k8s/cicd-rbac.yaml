@@ -1,0 +1,71 @@
+# ONE-TIME setup, applied by a cluster administrator (not by the pipeline):
+#   sed "s/<CICD_USER_OCID>/ocid1.user.oc1..xxxx/" deploy/k8s/cicd-rbac.yaml | kubectl apply -f -
+# Gives the GitHub Actions deploy user least-privilege rights: manage its two namespaces
+# (namespace-scoped "edit") instead of cluster-admin.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bizops
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bizops-staging
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: bizops-deployer-namespaces
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["bizops", "bizops-staging"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bizops-deployer-namespaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bizops-deployer-namespaces
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: "<CICD_USER_OCID>"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: bizops-deployer
+  namespace: bizops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: "<CICD_USER_OCID>"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: bizops-deployer
+  namespace: bizops-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: "<CICD_USER_OCID>"

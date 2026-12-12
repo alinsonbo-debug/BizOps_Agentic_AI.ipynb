@@ -1,0 +1,53 @@
+# Business automation: the virtual operations team produces the weekly report every Monday 07:00 UK time.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bizops-weekly-report
+spec:
+  schedule: "0 7 * * 1"
+  timeZone: "Europe/London"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: bizops-weekly-report
+        spec:
+          serviceAccountName: bizops-api
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: report
+              image: bizops-api
+              command: ["python", "-m", "app.manage", "report"]
+              envFrom:
+                - configMapRef:
+                    name: bizops-config
+                - secretRef:
+                    name: bizops-secrets
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
