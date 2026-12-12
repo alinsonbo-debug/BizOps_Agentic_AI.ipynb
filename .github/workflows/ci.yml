@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}  # caller name differs when reused by CD
   cancel-in-progress: true
 
 env:
@@ -126,7 +126,7 @@ jobs:
           curl -fsS localhost:8000/metrics | grep bizops_database_up
           docker inspect --format '{{.Config.User}}' bizops | grep -q 10001
       - name: Vulnerability scan (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: bizops-agentic:ci
           severity: CRITICAL,HIGH
