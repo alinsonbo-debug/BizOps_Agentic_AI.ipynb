@@ -75,12 +75,17 @@ def explain(e) -> str:
 def export_registry_login(namespace: str, user_name: str, region: str) -> None:
     """Expose the OCIR registry + username to later steps (username contains the e-mail -> masked)."""
     username = f"{namespace}/{user_name}"
+    try:  # OCIR addresses use the short region key (uk-london-1 -> lhr.ocir.io)
+        import oci
+        key = {v: k for k, v in oci.regions.REGIONS_SHORT_NAMES.items()}.get(region, region)
+    except Exception:  # noqa: BLE001
+        key = region
     print(f"::add-mask::{username}")
     print(f"::add-mask::{user_name}")
     gh_env = os.environ.get("GITHUB_ENV")
     if gh_env:
         with open(gh_env, "a") as fh:
-            fh.write(f"OCIR_REGISTRY={region}.ocir.io\nOCIR_USERNAME={username}\nOCI_NAMESPACE={namespace}\n")
+            fh.write(f"OCIR_REGISTRY={key}.ocir.io\nOCIR_USERNAME={username}\nOCI_NAMESPACE={namespace}\n")
     report(True, "Container Registry login details prepared (username hidden in logs)")
 
 

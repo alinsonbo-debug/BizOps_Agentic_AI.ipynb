@@ -74,8 +74,11 @@ jobs:
       - name: Log in to OCIR (Oracle Container Registry)
         env:
           OCI_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
+          OCIR_REPO: ${{ steps.get-ocir-repository.outputs.repo_path }}
         run: |
-          if ! printf '%s' "$OCI_AUTH_TOKEN" | docker login "$OCIR_REGISTRY" -u "$OCIR_USERNAME" --password-stdin; then
+          host="${OCIR_REPO%%/*}"          # log in to the exact host the image is pushed to
+          host="${host:-$OCIR_REGISTRY}"
+          if ! printf '%s' "$OCI_AUTH_TOKEN" | docker login "$host" -u "$OCIR_USERNAME" --password-stdin; then
             echo "::error title=OCIR login::Oracle Container Registry rejected the OCI_AUTH_TOKEN secret. In the Oracle console go to My profile > Auth tokens, generate a NEW token, copy it immediately, update the OCI_AUTH_TOKEN secret, wait 2-3 minutes for it to activate, then re-run."
             exit 1
           fi
