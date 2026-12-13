@@ -2,6 +2,7 @@
 #
 # Required GitHub secrets (Settings > Secrets and variables > Actions):
 #   OCI_CLI_USER, OCI_CLI_TENANCY, OCI_CLI_FINGERPRINT, OCI_CLI_KEY_CONTENT, OCI_CLI_REGION
+#   (OCI_CLI_KEY_CONTENT is normalised by scripts/normalize_oci_key.py in each job before use)
 #   OCI_COMPARTMENT_OCID, OCI_AUTH_TOKEN (OCIR), OKE_CLUSTER_OCID, OCI_VAULT_OCID
 # Optional Docker Hub mirror (public portfolio copy of each release):
 #   variable DOCKERHUB_USERNAME = bashir113, secret DOCKERHUB_TOKEN (Docker Hub personal access token)
@@ -33,7 +34,6 @@ env:
   OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
   OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
   OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-  OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
   OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
   REPO_NAME: bizops/bizops-api
 
@@ -52,6 +52,10 @@ jobs:
       image: ${{ steps.meta.outputs.image }}
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare OCI API key (repairs common paste problems)
+        env:
+          RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+        run: python3 scripts/normalize_oci_key.py
 
       - name: Get or create OCIR repository
         id: get-ocir-repository
@@ -122,6 +126,10 @@ jobs:
     environment: staging
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare OCI API key (repairs common paste problems)
+        env:
+          RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+        run: python3 scripts/normalize_oci_key.py
       - uses: oracle-actions/configure-kubectl-oke@v1.5.0
         with:
           cluster: ${{ secrets.OKE_CLUSTER_OCID }}
@@ -154,6 +162,10 @@ jobs:
       url: ${{ vars.PRODUCTION_URL }}
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare OCI API key (repairs common paste problems)
+        env:
+          RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+        run: python3 scripts/normalize_oci_key.py
       - uses: oracle-actions/configure-kubectl-oke@v1.5.0
         with:
           cluster: ${{ secrets.OKE_CLUSTER_OCID }}

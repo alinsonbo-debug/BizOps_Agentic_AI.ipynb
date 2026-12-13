@@ -28,7 +28,6 @@ env:
   OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
   OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
   OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-  OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
   AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_KEY }}
 
@@ -42,9 +41,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
       - name: Provider auth (API key -> ~/.oci/config)
+        env:
+          RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
         run: |
-          mkdir -p ~/.oci
-          printf '%s\n' "$OCI_CLI_KEY_CONTENT" > ~/.oci/key.pem && chmod 600 ~/.oci/key.pem
+          python3 "$GITHUB_WORKSPACE/scripts/normalize_oci_key.py" ~/.oci/key.pem
           printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=~/.oci/key.pem\n' \
             "$OCI_CLI_USER" "$OCI_CLI_FINGERPRINT" "$OCI_CLI_TENANCY" "$TF_VAR_region" > ~/.oci/config
           printf '%s\n' '${{ secrets.TF_BACKEND_HCL }}' > backend.hcl
@@ -75,9 +75,10 @@ jobs:
           name: tfplan
           path: deploy/terraform/oci
       - name: Provider auth
+        env:
+          RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
         run: |
-          mkdir -p ~/.oci
-          printf '%s\n' "$OCI_CLI_KEY_CONTENT" > ~/.oci/key.pem && chmod 600 ~/.oci/key.pem
+          python3 "$GITHUB_WORKSPACE/scripts/normalize_oci_key.py" ~/.oci/key.pem
           printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=~/.oci/key.pem\n' \
             "$OCI_CLI_USER" "$OCI_CLI_FINGERPRINT" "$OCI_CLI_TENANCY" "$TF_VAR_region" > ~/.oci/config
           printf '%s\n' '${{ secrets.TF_BACKEND_HCL }}' > backend.hcl

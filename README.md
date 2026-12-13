@@ -34,7 +34,7 @@ flowchart LR
 | ② CI/CD | [`.github/workflows/`](.github/workflows): `ci.yml`, `cd-oci.yml`, `infra-oci.yml` |
 | ③ Docker | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml); public image [`bashir113/bizops-agentic`](https://hub.docker.com/r/bashir113/bizops-agentic) |
 | ④–⑥ OCI: OCIR, OKE, PostgreSQL, Object Storage, Vault, API Gateway, LB, DNS, Logging, Monitoring, autoscaling | [`deploy/terraform/oci/`](deploy/terraform/oci) (44 resources), [`deploy/k8s/`](deploy/k8s) |
-| Testing | [`tests/`](tests): 114 tests, each run against SQLite **and** PostgreSQL |
+| Testing | [`tests/`](tests): 123 tests, each run against SQLite **and** PostgreSQL |
 | V-Model documentation | [`docs/`](docs) |
 
 ## Application architecture
@@ -107,7 +107,7 @@ deploy/
   scripts/deploy_oke.sh  Vault secrets -> k8s, migrate Job, rollout, smoke test, rollback
 .github/workflows/       ci.yml, cd-oci.yml, infra-oci.yml
 scripts/validate_k8s.py  offline Kubernetes schema + hardening validation
-tests/                   114 tests
+tests/                   123 tests
 docs/                    V-Model documentation + cloud deployment guide
 ```
 
