@@ -121,7 +121,7 @@ jobs:
           set +e
           export SUPPRESS_LABEL_WARNING=True
           for np in $(oci ce node-pool list --compartment-id "$TF_VAR_compartment_ocid" --all \
-                       --lifecycle-state ACTIVE --lifecycle-state FAILED --lifecycle-state NEEDS_ATTENTION --lifecycle-state CREATING --query 'data[].id' --raw-output 2>/dev/null | tr -d '[]", '); do
+                       --query 'data[].id' --raw-output | tr -d '[]", '); do
             echo "== node pool $np"
             oci ce node-pool get --node-pool-id "$np" \
               --query 'data.{state:"lifecycle-state",details:"lifecycle-details",nodes:nodes[].{ad:"availability-domain",state:"lifecycle-state",details:"lifecycle-details",error:"node-error"}}'
@@ -130,6 +130,7 @@ jobs:
                        --query 'data[:3].id' --raw-output 2>/dev/null | tr -d '[]", '); do
             echo "== failed work request $wr"
             oci ce work-request-error list --compartment-id "$TF_VAR_compartment_ocid" --work-request-id "$wr" --all --query 'data[].message'
+            oci ce work-request-log-entry list --compartment-id "$TF_VAR_compartment_ocid" --work-request-id "$wr" --all --query 'data[].message' 2>&1 | tail -25
           done
           echo "== Oracle audit log: why the worker servers could not start (last 2 hours)"
           # shellcheck disable=SC2016  # backticks are JMESPath literals, not shell
