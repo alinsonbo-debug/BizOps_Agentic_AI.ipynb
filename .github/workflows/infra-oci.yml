@@ -119,8 +119,9 @@ jobs:
         if: failure() && inputs.action == 'apply'
         run: |
           set +e
+          export SUPPRESS_LABEL_WARNING=True
           for np in $(oci ce node-pool list --compartment-id "$TF_VAR_compartment_ocid" --all \
-                       --query 'data[].id' --raw-output 2>/dev/null | tr -d '[]", '); do
+                       --lifecycle-state ACTIVE --lifecycle-state FAILED --lifecycle-state NEEDS_ATTENTION --lifecycle-state CREATING --query 'data[].id' --raw-output 2>/dev/null | tr -d '[]", '); do
             echo "== node pool $np"
             oci ce node-pool get --node-pool-id "$np" \
               --query 'data.{state:"lifecycle-state",details:"lifecycle-details",nodes:nodes[].{ad:"availability-domain",state:"lifecycle-state",details:"lifecycle-details",error:"node-error"}}'
@@ -128,7 +129,7 @@ jobs:
           for wr in $(oci ce work-request list --compartment-id "$TF_VAR_compartment_ocid" --status FAILED --all \
                        --query 'data[:3].id' --raw-output 2>/dev/null | tr -d '[]", '); do
             echo "== failed work request $wr"
-            oci ce work-request-error list --work-request-id "$wr" --all --query 'data[].message'
+            oci ce work-request-error list --compartment-id "$TF_VAR_compartment_ocid" --work-request-id "$wr" --all --query 'data[].message'
           done
           echo "== Arm (A1) service limits and usage"
           oci limits resource-availability get --service-name compute --limit-name standard-a1-core-count \
