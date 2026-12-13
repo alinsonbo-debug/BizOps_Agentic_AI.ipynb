@@ -72,6 +72,18 @@ def explain(e) -> str:
     return f"{status} {code}: {str(getattr(e, 'message', e))[:200]}"
 
 
+def export_registry_login(namespace: str, user_name: str, region: str) -> None:
+    """Expose the OCIR registry + username to later steps (username contains the e-mail -> masked)."""
+    username = f"{namespace}/{user_name}"
+    print(f"::add-mask::{username}")
+    print(f"::add-mask::{user_name}")
+    gh_env = os.environ.get("GITHUB_ENV")
+    if gh_env:
+        with open(gh_env, "a") as fh:
+            fh.write(f"OCIR_REGISTRY={region}.ocir.io\nOCIR_USERNAME={username}\nOCI_NAMESPACE={namespace}\n")
+    report(True, "Container Registry login details prepared (username hidden in logs)")
+
+
 def main() -> int:
     env = dict(os.environ)
     print("Checking OCI credentials from GitHub secrets (values are never printed)\n")
@@ -103,7 +115,7 @@ def main() -> int:
 
     identity = oci.identity.IdentityClient(cfg, retry_strategy=oci.retry.NoneRetryStrategy())
     try:
-        identity.get_user(cfg["user"])
+        user_name = identity.get_user(cfg["user"]).data.name
         report(True, "Signed in to Oracle Cloud (user found in this tenancy)")
     except oci.exceptions.ServiceError as e:
         report(False, "Signed in to Oracle Cloud", explain(e))
@@ -115,6 +127,7 @@ def main() -> int:
     try:
         ns = oci.object_storage.ObjectStorageClient(cfg).get_namespace().data
         report(True, f"Object Storage namespace found ({len(ns)} chars)")
+        export_registry_login(ns, user_name, cfg["region"])
     except oci.exceptions.ServiceError as e:
         report(False, "Object Storage namespace", explain(e))
 

@@ -71,11 +71,14 @@ jobs:
           name: ${{ env.REPO_NAME }}
           compartment: ${{ secrets.OCI_COMPARTMENT_OCID }}
 
-      - name: Log in to OCIR
-        id: login-ocir
-        uses: oracle-actions/login-ocir@v1.3.0
-        with:
-          auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
+      - name: Log in to OCIR (Oracle Container Registry)
+        env:
+          OCI_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
+        run: |
+          if ! printf '%s' "$OCI_AUTH_TOKEN" | docker login "$OCIR_REGISTRY" -u "$OCIR_USERNAME" --password-stdin; then
+            echo "::error title=OCIR login::Oracle Container Registry rejected the OCI_AUTH_TOKEN secret. In the Oracle console go to My profile > Auth tokens, generate a NEW token, copy it immediately, update the OCI_AUTH_TOKEN secret, wait 2-3 minutes for it to activate, then re-run."
+            exit 1
+          fi
 
       - name: Log in to Docker Hub
         if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
@@ -145,23 +148,21 @@ jobs:
       - uses: oracle-actions/configure-kubectl-oke@v1.5.0
         with:
           cluster: ${{ secrets.OKE_CLUSTER_OCID }}
-      - id: login-ocir
-        uses: oracle-actions/login-ocir@v1.3.0
-        with:
-          auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
+      - name: Verify OCI credentials + registry details
+        env:
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+        run: |
+          pip install --quiet oci
+          python3 scripts/check_oci_credentials.py
       - name: Install OCI CLI (Vault reads)
         run: pip install --quiet oci-cli
       - name: Deploy
         env:
           OCI_VAULT_OCID: ${{ secrets.OCI_VAULT_OCID }}
           SECRET_PREFIX: ${{ vars.OCI_SECRET_PREFIX }}
-          OCIR_REGISTRY: ${{ steps.login-ocir.outputs.ocir_endpoint }}
-          OCIR_USERNAME: ${{ steps.login-ocir.outputs.ocir_username }}
           OCIR_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
           REPORTS_BUCKET: ${{ vars.OCI_REPORTS_BUCKET }}
         run: |
-          OCI_NAMESPACE="$(oci os ns get --query data --raw-output)"
-          export OCI_NAMESPACE
           bash deploy/scripts/deploy_oke.sh staging "${{ needs.build-push.outputs.image }}"
 
   deploy-production:
@@ -182,21 +183,19 @@ jobs:
       - uses: oracle-actions/configure-kubectl-oke@v1.5.0
         with:
           cluster: ${{ secrets.OKE_CLUSTER_OCID }}
-      - id: login-ocir
-        uses: oracle-actions/login-ocir@v1.3.0
-        with:
-          auth_token: ${{ secrets.OCI_AUTH_TOKEN }}
+      - name: Verify OCI credentials + registry details
+        env:
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+        run: |
+          pip install --quiet oci
+          python3 scripts/check_oci_credentials.py
       - name: Install OCI CLI (Vault reads)
         run: pip install --quiet oci-cli
       - name: Deploy
         env:
           OCI_VAULT_OCID: ${{ secrets.OCI_VAULT_OCID }}
           SECRET_PREFIX: ${{ vars.OCI_SECRET_PREFIX }}
-          OCIR_REGISTRY: ${{ steps.login-ocir.outputs.ocir_endpoint }}
-          OCIR_USERNAME: ${{ steps.login-ocir.outputs.ocir_username }}
           OCIR_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
           REPORTS_BUCKET: ${{ vars.OCI_REPORTS_BUCKET }}
         run: |
-          OCI_NAMESPACE="$(oci os ns get --query data --raw-output)"
-          export OCI_NAMESPACE
           bash deploy/scripts/deploy_oke.sh production "${{ needs.build-push.outputs.image }}"
