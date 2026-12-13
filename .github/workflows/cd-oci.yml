@@ -104,10 +104,6 @@ jobs:
             echo "tags<<EOF"
             echo "${image}"
             echo "${OCIR_REPO}:latest"
-            if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-              echo "docker.io/${DOCKERHUB_USERNAME}/bizops-agentic:${GITHUB_SHA::12}"
-              echo "docker.io/${DOCKERHUB_USERNAME}/bizops-agentic:latest"
-            fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -134,6 +130,22 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+
+      # Optional public copy for the portfolio. Runs only after the scan passed and never
+      # blocks the Oracle deployment: a Docker Hub problem is reported as a warning.
+      - name: Mirror image to Docker Hub (optional)
+        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+        continue-on-error: true
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: |
+          target="docker.io/${DOCKERHUB_USERNAME}/bizops-agentic"
+          if docker buildx imagetools create --tag "${target}:${GITHUB_SHA::12}" --tag "${target}:latest" "$IMAGE"; then
+            echo "Published ${target}:latest"
+          else
+            echo "::warning title=Docker Hub::Could not push to ${target}. Check that DOCKERHUB_TOKEN is a Docker Hub personal access token with 'Read & Write' access (Account settings > Personal access tokens)."
+            exit 1
+          fi
 
   deploy-staging:
     name: Deploy to OKE (staging)
