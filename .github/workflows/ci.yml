@@ -125,9 +125,18 @@ jobs:
           curl -fsS localhost:8000/ready
           curl -fsS localhost:8000/metrics | grep bizops_database_up
           docker inspect --format '{{.Config.User}}' bizops | grep -q 10001
+      - name: Secret scan of our own source code (blocking)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          skip-dirs: dashboard/static,tests   # vendored Chart.js; tests hold deliberate fake PII
+          exit-code: "1"
       - name: Vulnerability scan (Trivy)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
+          scanners: vuln
           image-ref: bizops-agentic:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true

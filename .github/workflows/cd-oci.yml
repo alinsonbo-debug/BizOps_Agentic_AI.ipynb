@@ -127,7 +127,8 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ steps.meta.outputs.image }}
-          severity: CRITICAL
+          scanners: vuln          # CVEs; secret scanning runs on our own source in CI (third-party
+          severity: CRITICAL      # library text, e.g. an API path in the OCI SDK, gave false positives)
           ignore-unfixed: true
           exit-code: "1"
 
