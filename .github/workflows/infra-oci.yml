@@ -141,6 +141,24 @@ jobs:
           echo "== Worker instances"
           oci compute instance list --compartment-id "$TF_VAR_compartment_ocid" --all \
             --query 'data[].{state:"lifecycle-state",shape:shape,ad:"availability-domain"}' 2>&1 | head -30
+          echo "== Kubernetes version and node image chosen by Terraform"
+          echo 'local.k8s_version' | terraform console 2>&1 | tail -1
+          img="$(echo 'local.node_image_id' | terraform console 2>/dev/null | tail -1 | tr -d '"')"
+          oci compute image get --image-id "$img" --query 'data."display-name"' --raw-output 2>&1 | tail -1
+          echo "== Capacity probe: start one tiny Arm server per availability domain, then delete it at once"
+          subnet="$(terraform state show -no-color oci_core_subnet.workers | awk -F'"' '/^ *id *=/{print $2; exit}')"
+          for ad in $(oci iam availability-domain list --query 'data[].name' --raw-output | tr -d '[]", '); do
+            echo "-- $ad"
+            out="$(oci compute instance launch --compartment-id "$TF_VAR_compartment_ocid" --availability-domain "$ad" \
+                    --shape VM.Standard.A1.Flex --shape-config '{"ocpus":1,"memoryInGBs":6}' --image-id "$img" \
+                    --subnet-id "$subnet" --assign-public-ip false --display-name bizops-capacity-probe \
+                    --query 'data.id' --raw-output 2>&1)"
+            case "$out" in
+              ocid1.instance.*) echo "OK: Arm capacity and image work here"
+                                oci compute instance terminate --instance-id "$out" --force --preserve-boot-volume false >/dev/null ;;
+              *) echo "$out" | grep -iE '"(code|message)"|error' | head -4 ;;
+            esac
+          done
           echo "== Arm (A1) service limits and usage"
           oci limits resource-availability get --service-name compute --limit-name standard-a1-core-count \
             --compartment-id "$TF_VAR_tenancy_ocid" --availability-domain "$(oci iam availability-domain list --query 'data[0].name' --raw-output)" 2>&1 | head -20
