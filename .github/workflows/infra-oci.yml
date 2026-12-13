@@ -131,6 +131,15 @@ jobs:
             echo "== failed work request $wr"
             oci ce work-request-error list --compartment-id "$TF_VAR_compartment_ocid" --work-request-id "$wr" --all --query 'data[].message'
           done
+          echo "== Oracle audit log: why the worker servers could not start (last 2 hours)"
+          # shellcheck disable=SC2016  # backticks are JMESPath literals, not shell
+          oci audit event list --compartment-id "$TF_VAR_compartment_ocid" \
+            --start-time "$(date -u -d '-2 hours' +%Y-%m-%dT%H:%M:%SZ)" --end-time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --all \
+            --query 'data[?contains(to_string("event-type"), `instance`) && to_string(data.response.status) != `"200"`].{event:"event-type",status:data.response.status,message:data.response.message}' \
+            2>&1 | head -40
+          echo "== Worker instances"
+          oci compute instance list --compartment-id "$TF_VAR_compartment_ocid" --all \
+            --query 'data[].{state:"lifecycle-state",shape:shape,ad:"availability-domain"}' 2>&1 | head -30
           echo "== Arm (A1) service limits and usage"
           oci limits resource-availability get --service-name compute --limit-name standard-a1-core-count \
             --compartment-id "$TF_VAR_tenancy_ocid" --availability-domain "$(oci iam availability-domain list --query 'data[0].name' --raw-output)" 2>&1 | head -20
