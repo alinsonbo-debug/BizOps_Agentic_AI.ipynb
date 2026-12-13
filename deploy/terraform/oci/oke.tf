@@ -62,6 +62,22 @@ resource "oci_containerengine_cluster" "oke" {
   }
 }
 
+# Not every availability domain offers every shape (e.g. the free Ampere A1 shape in some
+# regions), so only place nodes in the domains that list the chosen shape.
+data "oci_core_shapes" "node" {
+  for_each            = toset(local.ads)
+  compartment_id      = var.compartment_ocid
+  availability_domain = each.value
+  filter {
+    name   = "name"
+    values = [local.node_shape]
+  }
+}
+
+locals {
+  node_ads = [for ad in local.ads : ad if length(data.oci_core_shapes.node[ad].shapes) > 0]
+}
+
 resource "oci_containerengine_node_pool" "default" {
   cluster_id         = oci_containerengine_cluster.oke.id
   compartment_id     = var.compartment_ocid
@@ -83,9 +99,9 @@ resource "oci_containerengine_node_pool" "default" {
 
   node_config_details {
     size = local.node_count
-    # spread nodes over every availability domain in the region (high availability)
+    # spread nodes over every availability domain that offers the shape (high availability)
     dynamic "placement_configs" {
-      for_each = local.ads
+      for_each = local.node_ads
       content {
         availability_domain = placement_configs.value
         subnet_id           = oci_core_subnet.workers.id
@@ -103,6 +119,10 @@ resource "oci_containerengine_node_pool" "default" {
 
   lifecycle {
     ignore_changes = [node_config_details[0].size] # owned by the Cluster Autoscaler after creation
+    precondition {
+      condition     = length(local.node_ads) > 0
+      error_message = "The node shape is not offered in any availability domain of this region/tenancy."
+    }
   }
 }
 
