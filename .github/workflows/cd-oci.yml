@@ -57,6 +57,13 @@ jobs:
           RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
         run: python3 scripts/normalize_oci_key.py
 
+      - name: Verify OCI credentials (plain-English diagnosis)
+        env:
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+        run: |
+          pip install --quiet oci
+          python3 scripts/check_oci_credentials.py
+
       - name: Get or create OCIR repository
         id: get-ocir-repository
         uses: oracle-actions/get-ocir-repository@v1.3.0
@@ -81,6 +88,10 @@ jobs:
         env:
           OCIR_REPO: ${{ steps.get-ocir-repository.outputs.repo_path }}
         run: |
+          if [ -z "$OCIR_REPO" ]; then
+            echo "::error::OCIR repository path is empty - the Oracle registry action failed (see its log)."
+            exit 1
+          fi
           image="${OCIR_REPO}:${GITHUB_SHA::12}"
           {
             echo "image=${image}"
