@@ -1,12 +1,10 @@
 # Step 5 of the pipeline: OKE (Oracle Kubernetes Engine) runs the Docker containers.
-# ENHANCED cluster -> required for OKE Workload Identity and the managed Cluster Autoscaler add-on.
+# profile = "free":       BASIC cluster (no control-plane fee) on Always Free Arm (Ampere A1) nodes:
+#                         2 nodes x 2 OCPU x 12 GB = the full Always Free A1 allowance (4 OCPU / 24 GB).
+# profile = "production": ENHANCED cluster (OKE Workload Identity + managed Cluster Autoscaler add-on).
 
 data "oci_containerengine_cluster_option" "opts" {
   cluster_option_id = "all"
-}
-
-locals {
-  k8s_version = coalesce(var.kubernetes_version, reverse(sort(data.oci_containerengine_cluster_option.opts.kubernetes_versions))[0])
 }
 
 data "oci_containerengine_node_pool_option" "opts" {
@@ -14,12 +12,22 @@ data "oci_containerengine_node_pool_option" "opts" {
 }
 
 locals {
-  # Newest Oracle Linux OKE image matching the cluster version, x86, non-GPU
-  node_image_id = [
-    for s in data.oci_containerengine_node_pool_option.opts.sources : s.image_id
-    if length(regexall("Oracle-Linux-8.*-OKE-${trimprefix(local.k8s_version, "v")}-", s.source_name)) > 0
-    && length(regexall("aarch64|GPU", s.source_name)) == 0
-  ][0]
+  node_shape      = local.free ? "VM.Standard.A1.Flex" : var.node_shape
+  node_ocpus      = local.free ? 2 : var.node_ocpus
+  node_memory_gbs = local.free ? 12 : var.node_memory_gbs
+  node_count      = local.free ? 2 : var.node_count
+  # Oracle Linux OKE node images per Kubernetes version, for the profile's CPU architecture, non-GPU
+  images_by_version = {
+    for v in data.oci_containerengine_cluster_option.opts.kubernetes_versions : v => [
+      for s in data.oci_containerengine_node_pool_option.opts.sources : s.image_id
+      if length(regexall("Oracle-Linux-8.*-OKE-${trimprefix(v, "v")}-", s.source_name)) > 0
+      && length(regexall("GPU", s.source_name)) == 0
+      && (local.free ? length(regexall("aarch64", s.source_name)) > 0 : length(regexall("aarch64", s.source_name)) == 0)
+    ]
+  }
+  # newest version that actually has node images for this architecture (unless pinned)
+  k8s_version   = coalesce(var.kubernetes_version, reverse(sort([for v, imgs in local.images_by_version : v if length(imgs) > 0]))[0])
+  node_image_id = local.images_by_version[local.k8s_version][0]
 }
 
 resource "oci_containerengine_cluster" "oke" {
@@ -27,7 +35,7 @@ resource "oci_containerengine_cluster" "oke" {
   name               = "${local.name}-oke"
   kubernetes_version = local.k8s_version
   vcn_id             = oci_core_vcn.main.id
-  type               = "ENHANCED_CLUSTER"
+  type               = local.free ? "BASIC_CLUSTER" : "ENHANCED_CLUSTER"
   freeform_tags      = local.tags
 
   cluster_pod_network_options {
@@ -59,22 +67,22 @@ resource "oci_containerengine_node_pool" "default" {
   compartment_id     = var.compartment_ocid
   name               = "${local.name}-np"
   kubernetes_version = local.k8s_version
-  node_shape         = var.node_shape
+  node_shape         = local.node_shape
   freeform_tags      = local.tags
 
   node_shape_config {
-    ocpus         = var.node_ocpus
-    memory_in_gbs = var.node_memory_gbs
+    ocpus         = local.node_ocpus
+    memory_in_gbs = local.node_memory_gbs
   }
 
   node_source_details {
     source_type             = "IMAGE"
     image_id                = local.node_image_id
-    boot_volume_size_in_gbs = 60
+    boot_volume_size_in_gbs = 50 # 2 x 50 GB + 50 GB database volume stays inside the 200 GB free allowance
   }
 
   node_config_details {
-    size = var.node_count
+    size = local.node_count
     # spread nodes over every availability domain in the region (high availability)
     dynamic "placement_configs" {
       for_each = local.ads
@@ -101,6 +109,7 @@ resource "oci_containerengine_node_pool" "default" {
 # Step 6 (scale): managed Cluster Autoscaler adds/removes worker nodes when pods
 # (scaled by the HorizontalPodAutoscaler) don't fit.
 resource "oci_containerengine_addon" "cluster_autoscaler" {
+  count                            = local.free ? 0 : 1 # add-ons need an enhanced cluster
   cluster_id                       = oci_containerengine_cluster.oke.id
   addon_name                       = "ClusterAutoscaler"
   remove_addon_resources_on_delete = true

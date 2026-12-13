@@ -3,13 +3,17 @@ output "cluster_id" {
   description = "GitHub secret OKE_CLUSTER_OCID"
 }
 
-output "ocir_repository" {
-  value       = oci_artifacts_container_repository.api.display_name
-  description = "Repository name used by get-ocir-repository"
+output "profile" {
+  value = var.profile
 }
 
-output "ocir_image_prefix" {
-  value = "${var.region}.ocir.io/${local.namespace}/${oci_artifacts_container_repository.api.display_name}"
+output "cluster_name" {
+  value       = oci_containerengine_cluster.oke.name
+  description = "The deploy workflow finds the cluster by this name"
+}
+
+output "api_gateway_id" {
+  value = oci_apigateway_gateway.main.id
 }
 
 output "objectstorage_namespace" {
@@ -21,7 +25,7 @@ output "reports_bucket" {
 }
 
 output "vault_id" {
-  value       = oci_kms_vault.main.id
+  value       = local.free ? "" : oci_kms_vault.main[0].id
   description = "GitHub secret OCI_VAULT_OCID (deploy job reads app secrets from here)"
 }
 

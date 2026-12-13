@@ -1,8 +1,12 @@
-# Infrastructure as code for OCI (Terraform). Plan on PRs that touch it; apply manually with approval.
+# Infrastructure as code for OCI (Terraform). Run from the Actions tab:
+#   plan    - show what would be created/changed (safe, changes nothing)
+#   apply   - create/update the infrastructure (OKE cluster, network, bucket, API Gateway, alarms...)
+#   destroy - remove EVERYTHING (stop all charges), including resources created by the deploy pipeline
 #
-# Secrets: OCI_CLI_* (as in cd-oci.yml), TF_STATE_ACCESS_KEY / TF_STATE_SECRET_KEY (OCI Customer
-#          Secret Key for the S3-compatible state bucket), TF_BACKEND_HCL (contents of backend.hcl),
-#          TF_VARS (contents of terraform.tfvars), ANTHROPIC_API_KEY, OPENAI_API_KEY (optional)
+# Uses the same secrets as the CD pipeline: OCI_CLI_USER, OCI_CLI_TENANCY, OCI_CLI_FINGERPRINT,
+# OCI_CLI_KEY_CONTENT, OCI_CLI_REGION, OCI_COMPARTMENT_OCID. Optional secret ALERT_EMAIL (alarm emails).
+# Variable OCI_PROFILE = free (default, Always Free resources only) | production.
+# Terraform state is kept in an OCI bucket ("bizops-terraform-state") created automatically.
 name: Infrastructure (OCI Terraform)
 
 on:
@@ -11,81 +15,160 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: plan or apply
+        description: "plan = preview, apply = create/update, destroy = delete everything"
         type: choice
-        options: [plan, apply]
+        options: [plan, apply, destroy]
         default: plan
 
 permissions:
   contents: read
-  pull-requests: write
+
+concurrency:
+  group: infra-oci
+  cancel-in-progress: false
 
 env:
   TF_IN_AUTOMATION: "true"
-  TF_VAR_region: ${{ secrets.OCI_CLI_REGION }}
-  TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-  TF_VAR_openai_api_key: ${{ secrets.OPENAI_API_KEY }}
+  TF_INPUT: "false"
+  STATE_BUCKET: bizops-terraform-state
   OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
   OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
-  AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY }}
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_KEY }}
+  OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
+  OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+  TF_VAR_tenancy_ocid: ${{ secrets.OCI_CLI_TENANCY }}
+  TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
+  TF_VAR_region: ${{ secrets.OCI_CLI_REGION }}
+  TF_VAR_profile: ${{ vars.OCI_PROFILE || 'free' }}
+  TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+  TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+  TF_VAR_openai_api_key: ${{ secrets.OPENAI_API_KEY }}
 
 jobs:
-  plan:
+  terraform:
+    name: Terraform ${{ inputs.action || 'plan' }} (${{ vars.OCI_PROFILE || 'free' }} profile)
     runs-on: ubuntu-latest
+    # apply/destroy change real cloud resources: add a required reviewer to the "infrastructure"
+    # environment (Settings > Environments) for a manual approval gate
+    environment: infrastructure
     defaults:
       run:
         working-directory: deploy/terraform/oci
     steps:
       - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - name: Provider auth (API key -> ~/.oci/config)
-        env:
-          RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
-          RAW_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-        run: |
-          python3 "$GITHUB_WORKSPACE/scripts/normalize_oci_key.py" ~/.oci/key.pem
-          OCI_CLI_FINGERPRINT="$(python3 "$GITHUB_WORKSPACE/scripts/normalize_oci_key.py" --fingerprint-only)"
-          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=~/.oci/key.pem\n' \
-            "$OCI_CLI_USER" "$OCI_CLI_FINGERPRINT" "$OCI_CLI_TENANCY" "$TF_VAR_region" > ~/.oci/config
-          printf '%s\n' '${{ secrets.TF_BACKEND_HCL }}' > backend.hcl
-          printf '%s\n' '${{ secrets.TF_VARS }}' > terraform.tfvars
-      - run: terraform fmt -check -recursive
-      - run: terraform init -input=false -backend-config=backend.hcl
-      - run: terraform validate
-      - run: terraform plan -input=false -out=tfplan
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tfplan
-          path: deploy/terraform/oci/tfplan
-          retention-days: 5
 
-  apply:
-    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
-    needs: plan
-    runs-on: ubuntu-latest
-    environment: infrastructure   # protect with required reviewers
-    defaults:
-      run:
-        working-directory: deploy/terraform/oci
-    steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - uses: actions/download-artifact@v4
-        with:
-          name: tfplan
-          path: deploy/terraform/oci
-      - name: Provider auth
+      - name: OCI credentials (key file + ~/.oci/config)
+        working-directory: .
         env:
           RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
           RAW_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
+        run: python3 scripts/normalize_oci_key.py ~/.oci/key.pem --config
+
+      - name: Verify OCI credentials
+        working-directory: .
+        env:
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
         run: |
-          python3 "$GITHUB_WORKSPACE/scripts/normalize_oci_key.py" ~/.oci/key.pem
-          OCI_CLI_FINGERPRINT="$(python3 "$GITHUB_WORKSPACE/scripts/normalize_oci_key.py" --fingerprint-only)"
-          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=~/.oci/key.pem\n' \
-            "$OCI_CLI_USER" "$OCI_CLI_FINGERPRINT" "$OCI_CLI_TENANCY" "$TF_VAR_region" > ~/.oci/config
-          printf '%s\n' '${{ secrets.TF_BACKEND_HCL }}' > backend.hcl
-          printf '%s\n' '${{ secrets.TF_VARS }}' > terraform.tfvars
-      - run: terraform init -input=false -backend-config=backend.hcl
-      - run: terraform apply -input=false tfplan
-      - run: terraform output
+          pip install --quiet oci oci-cli
+          python3 scripts/check_oci_credentials.py
+
+      - name: Ensure the Terraform state bucket exists
+        run: |
+          if ! oci os bucket get --namespace "$OCI_NAMESPACE" --bucket-name "$STATE_BUCKET" >/dev/null 2>&1; then
+            oci os bucket create --namespace "$OCI_NAMESPACE" --compartment-id "$TF_VAR_compartment_ocid" \
+              --name "$STATE_BUCKET" --versioning Enabled >/dev/null
+            echo "Created state bucket $STATE_BUCKET"
+          fi
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: terraform init (state in OCI Object Storage)
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="namespace=${OCI_NAMESPACE}" \
+            -backend-config="region=${OCI_CLI_REGION}" \
+            -backend-config="key=bizops/terraform.tfstate" \
+            -backend-config="auth=APIKey" \
+            -backend-config="config_file_profile=DEFAULT"
+
+      - run: terraform validate
+
+      - name: terraform plan
+        if: inputs.action != 'destroy'
+        run: terraform plan -input=false -out=tfplan
+
+      - name: terraform apply
+        if: inputs.action == 'apply'
+        run: |
+          terraform apply -input=false tfplan
+          {
+            echo "### Infrastructure ready (${TF_VAR_profile} profile)"
+            echo ""
+            echo "| Output | Value |"
+            echo "|---|---|"
+            echo "| Cluster | \`$(terraform output -raw cluster_name)\` |"
+            echo "| Report bucket | \`$(terraform output -raw reports_bucket)\` |"
+            echo "| API Gateway host | \`$(terraform output -raw api_gateway_hostname)\` |"
+            echo ""
+            echo "Next: run the **CD - build, push to OCIR, deploy to OKE** workflow (or push to main)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # ---------------------------------------------------------------- destroy
+      # Resources created outside Terraform (by Kubernetes or the deploy pipeline) must go first,
+      # otherwise subnets/buckets cannot be deleted.
+      - name: Find the cluster (destroy)
+        id: cluster
+        if: inputs.action == 'destroy'
+        run: echo "id=$(terraform output -raw cluster_id 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+
+      - uses: oracle-actions/configure-kubectl-oke@v1.5.0
+        if: inputs.action == 'destroy' && steps.cluster.outputs.id != ''
+        with:
+          cluster: ${{ steps.cluster.outputs.id }}
+
+      - name: Remove Kubernetes-created load balancer and volumes
+        if: inputs.action == 'destroy' && steps.cluster.outputs.id != ''
+        continue-on-error: true
+        run: |
+          kubectl delete namespace bizops bizops-staging --ignore-not-found --wait=true --timeout=15m
+          echo "Waiting for OCI to release the load balancer and block volumes..."
+          sleep 90
+
+      - name: Remove pipeline-created API Gateway deployment, report links and objects
+        if: inputs.action == 'destroy'
+        continue-on-error: true
+        run: |
+          gw="$(terraform output -raw api_gateway_id 2>/dev/null || true)"
+          if [ -n "$gw" ]; then
+            for d in $(oci api-gateway deployment list --compartment-id "$TF_VAR_compartment_ocid" --gateway-id "$gw" \
+                        --lifecycle-state ACTIVE --query 'data.items[].id' --raw-output 2>/dev/null | tr -d '[]", '); do
+              oci api-gateway deployment delete --deployment-id "$d" --force >/dev/null || true
+              for _ in $(seq 1 30); do   # wait until it is gone, otherwise the gateway cannot be deleted
+                state="$(oci api-gateway deployment get --deployment-id "$d" --query 'data."lifecycle-state"' --raw-output 2>/dev/null || echo DELETED)"
+                [ "$state" = "DELETED" ] && break
+                sleep 10
+              done
+            done
+          fi
+          bucket="$(terraform output -raw reports_bucket 2>/dev/null || true)"
+          if [ -n "$bucket" ]; then
+            for p in $(oci os preauth-request list --namespace "$OCI_NAMESPACE" --bucket-name "$bucket" \
+                        --query 'data[].id' --raw-output 2>/dev/null | tr -d '[]", '); do
+              oci os preauth-request delete --namespace "$OCI_NAMESPACE" --bucket-name "$bucket" --par-id "$p" --force || true
+            done
+            oci os object bulk-delete-versions --namespace "$OCI_NAMESPACE" --bucket-name "$bucket" --force >/dev/null 2>&1 \
+              || oci os object bulk-delete --namespace "$OCI_NAMESPACE" --bucket-name "$bucket" --force >/dev/null 2>&1 || true
+          fi
+
+      - name: terraform destroy
+        if: inputs.action == 'destroy'
+        run: |
+          terraform destroy -input=false -auto-approve
+          {
+            echo "### Infrastructure destroyed"
+            echo ""
+            echo "All Terraform-managed resources were deleted. Left on purpose (tiny, within free allowances):"
+            echo "the Terraform state bucket and the container image repository."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -11,11 +11,11 @@ terraform {
     }
   }
 
-  # Remote state in OCI Object Storage (S3-compatible endpoint). Create the bucket once,
-  # then initialise with:
-  #   terraform init -backend-config=backend.hcl
-  # (see backend.hcl.example). State contains secrets - keep the bucket private and encrypted.
-  backend "s3" {}
+  # Remote state in an OCI Object Storage bucket via Terraform's native "oci" backend, which
+  # authenticates with the same API key as the provider (~/.oci/config). The Infrastructure
+  # workflow creates the bucket and passes: bucket, namespace, region, key, auth, profile.
+  # Locally: terraform init -backend-config=backend.hcl  (see backend.hcl.example)
+  backend "oci" {}
 }
 
 provider "oci" {

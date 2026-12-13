@@ -169,6 +169,26 @@ class TestArchiveAndOutbox:
         assert uri == "oci://bizops-reports@mytenancyns/reports/2026-12-06/report-7.md"
         assert {p[2] for p in puts} == {"reports/2026-12-06/report-7.md", "reports/2026-12-06/report-7.kpis.json"}
 
+    def test_free_tier_par_upload(self, monkeypatch, as_agent):
+        """Free-tier profile: archive through a bucket pre-authenticated request (no OCI credentials)."""
+        puts = []
+
+        class Resp:
+            def raise_for_status(self):
+                pass
+
+        par = "https://objectstorage.uk-london-1.oraclecloud.com/p/SECRET-TOKEN/n/ns1/b/bizops-prod-reports/o/"
+        monkeypatch.setattr(config, "OCI_BUCKET", "")
+        monkeypatch.setattr(config, "ARCHIVE_PAR_URL", par)
+        import httpx
+        monkeypatch.setattr(httpx, "put", lambda url, **kw: puts.append((url, kw["headers"]["Content-Type"])) or Resp())
+        with as_agent("agent.manager"):
+            uri = storage.archive_report(9, "2026-12-06", "# r", {"a": 1})
+        assert uri == "oci-par://bizops-prod-reports/reports/2026-12-06/report-9.md"
+        assert "SECRET-TOKEN" not in uri  # the PAR URL is a credential and is never returned or stored
+        assert sorted(puts) == [(par + "reports/2026-12-06/report-9.kpis.json", "application/json"),
+                                (par + "reports/2026-12-06/report-9.md", "text/markdown")]
+
     def test_archive_failure_does_not_unpublish(self, monkeypatch):
         monkeypatch.setattr(config, "OCI_BUCKET", "x")
         monkeypatch.setattr(storage, "_client", lambda: (_ for _ in ()).throw(RuntimeError("no creds")))

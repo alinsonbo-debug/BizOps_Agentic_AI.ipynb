@@ -1,15 +1,18 @@
 # From code to cloud: GitHub -> GitHub Actions -> Docker -> OCI Container Registry -> OKE
 #
-# Required GitHub secrets (Settings > Secrets and variables > Actions):
-#   OCI_CLI_USER, OCI_CLI_TENANCY, OCI_CLI_FINGERPRINT, OCI_CLI_KEY_CONTENT, OCI_CLI_REGION
-#   (OCI_CLI_KEY_CONTENT is normalised by scripts/normalize_oci_key.py in each job before use)
-#   OCI_COMPARTMENT_OCID, OCI_AUTH_TOKEN (OCIR), OKE_CLUSTER_OCID, OCI_VAULT_OCID
-# Optional Docker Hub mirror (public portfolio copy of each release):
-#   variable DOCKERHUB_USERNAME = bashir113, secret DOCKERHUB_TOKEN (Docker Hub personal access token)
-# Required GitHub variables:
-#   OCI_SECRET_PREFIX (terraform output secret_name_prefix, e.g. "bizops-prod-"),
-#   OCI_REPORTS_BUCKET (terraform output reports_bucket)
-# Environments: "staging" and "production" (add required reviewers to production for a manual gate).
+# GitHub secrets (Settings > Secrets and variables > Actions):
+#   OCI_CLI_USER, OCI_CLI_TENANCY, OCI_CLI_FINGERPRINT, OCI_CLI_KEY_CONTENT, OCI_CLI_REGION,
+#   OCI_COMPARTMENT_OCID, OCI_AUTH_TOKEN (OCIR)            - used by every OCI job
+#   BIZOPS_ADMIN_API_KEY                                   - free profile: your dashboard admin key
+#   ANTHROPIC_API_KEY, OPENAI_API_KEY                      - optional (LLM mode)
+#   OKE_CLUSTER_OCID                                       - optional (otherwise found by name)
+#   OCI_VAULT_OCID                                         - production profile only
+# GitHub variables:
+#   OCI_PROFILE = free (default) | production
+#   DOCKERHUB_USERNAME (+ secret DOCKERHUB_TOKEN)          - optional public Docker Hub copy
+#   OCI_SECRET_PREFIX, OCI_REPORTS_BUCKET                  - production profile
+# Environments: "production" (add required reviewers for a manual approval gate); "staging" is used
+# by the production profile only (the free profile runs a single environment).
 name: CD - build, push to OCIR, deploy to OKE
 
 on:
@@ -19,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       skip_staging:
-        description: "Deploy straight to production (hotfix)"
+        description: "Production profile: deploy straight to production (hotfix)"
         type: boolean
         default: false
 
@@ -34,7 +37,10 @@ env:
   OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
   OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
   OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
+  OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+  OCI_PROFILE: ${{ vars.OCI_PROFILE || 'free' }}
   REPO_NAME: bizops/bizops-api
+  CLUSTER_NAME: bizops-prod-oke
 
 jobs:
   ci:
@@ -55,13 +61,13 @@ jobs:
         env:
           RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
           RAW_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-        run: python3 scripts/normalize_oci_key.py
+        run: python3 scripts/normalize_oci_key.py ~/.oci/key.pem --config
 
       - name: Verify OCI credentials (plain-English diagnosis)
         env:
           OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
         run: |
-          pip install --quiet oci
+          pip install --quiet oci oci-cli
           python3 scripts/check_oci_credentials.py
 
       - name: Get or create OCIR repository
@@ -105,8 +111,12 @@ jobs:
             echo "${image}"
             echo "${OCIR_REPO}:latest"
             echo "EOF"
+            # free profile runs on Always Free Arm (Ampere A1) nodes -> build for both architectures
+            if [ "$OCI_PROFILE" = "free" ]; then echo "platforms=linux/amd64,linux/arm64"; else echo "platforms=linux/amd64"; fi
           } >> "$GITHUB_OUTPUT"
 
+      - uses: docker/setup-qemu-action@v3
+        if: contains(steps.meta.outputs.platforms, 'arm64')
       - uses: docker/setup-buildx-action@v3
 
       - name: Build & push
@@ -114,6 +124,7 @@ jobs:
         with:
           context: .
           push: true
+          platforms: ${{ steps.meta.outputs.platforms }}
           tags: ${{ steps.meta.outputs.tags }}
           build-args: |
             VERSION=${{ github.ref_name }}-${{ github.run_number }}
@@ -148,10 +159,22 @@ jobs:
             exit 1
           fi
 
+      # Keep registry storage inside the free allowance: keep the 6 newest image versions.
+      - name: Prune old images in OCIR
+        continue-on-error: true
+        env:
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+        run: |
+          ids="$(oci artifacts container image list --compartment-id "$OCI_COMPARTMENT_OCID" \
+            --repository-name "$REPO_NAME" --sort-by TIMECREATED --sort-order DESC --all \
+            --query 'data.items[6:].id' --raw-output 2>/dev/null | tr -d '[]", ' | command grep . || true)"
+          for id in $ids; do oci artifacts container image delete --image-id "$id" --force >/dev/null && echo "deleted old image"; done
+          echo "prune complete"
+
   deploy-staging:
     name: Deploy to OKE (staging)
     needs: build-push
-    if: ${{ !inputs.skip_staging }}
+    if: ${{ !inputs.skip_staging && vars.OCI_PROFILE == 'production' }}
     runs-on: ubuntu-latest
     environment: staging
     steps:
@@ -160,58 +183,82 @@ jobs:
         env:
           RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
           RAW_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-        run: python3 scripts/normalize_oci_key.py
-      - uses: oracle-actions/configure-kubectl-oke@v1.5.0
-        with:
-          cluster: ${{ secrets.OKE_CLUSTER_OCID }}
+        run: python3 scripts/normalize_oci_key.py ~/.oci/key.pem --config
       - name: Verify OCI credentials + registry details
         env:
           OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
         run: |
-          pip install --quiet oci
+          pip install --quiet oci oci-cli
           python3 scripts/check_oci_credentials.py
-      - name: Install OCI CLI (Vault reads)
-        run: pip install --quiet oci-cli
+      - uses: oracle-actions/configure-kubectl-oke@v1.5.0
+        with:
+          cluster: ${{ secrets.OKE_CLUSTER_OCID }}
       - name: Deploy
         env:
           OCI_VAULT_OCID: ${{ secrets.OCI_VAULT_OCID }}
           SECRET_PREFIX: ${{ vars.OCI_SECRET_PREFIX }}
           OCIR_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
           REPORTS_BUCKET: ${{ vars.OCI_REPORTS_BUCKET }}
-        run: |
-          bash deploy/scripts/deploy_oke.sh staging "${{ needs.build-push.outputs.image }}"
+        run: bash deploy/scripts/deploy_oke.sh staging "${{ needs.build-push.outputs.image }}"
 
   deploy-production:
-    name: Deploy to OKE (production)
+    name: Deploy to OKE (${{ vars.OCI_PROFILE || 'free' }} profile)
     needs: [build-push, deploy-staging]
-    if: ${{ always() && needs.build-push.result == 'success' && (needs.deploy-staging.result == 'success' || inputs.skip_staging) }}
+    if: ${{ always() && needs.build-push.result == 'success' && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: ${{ vars.PRODUCTION_URL }}
+      url: ${{ steps.deploy.outputs.url }}
     steps:
       - uses: actions/checkout@v4
       - name: Prepare OCI API key + fingerprint (repairs common paste problems)
         env:
           RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
           RAW_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
-        run: python3 scripts/normalize_oci_key.py
-      - uses: oracle-actions/configure-kubectl-oke@v1.5.0
-        with:
-          cluster: ${{ secrets.OKE_CLUSTER_OCID }}
+        run: python3 scripts/normalize_oci_key.py ~/.oci/key.pem --config
       - name: Verify OCI credentials + registry details
         env:
           OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
         run: |
-          pip install --quiet oci
+          pip install --quiet oci oci-cli
           python3 scripts/check_oci_credentials.py
-      - name: Install OCI CLI (Vault reads)
-        run: pip install --quiet oci-cli
-      - name: Deploy
+      - name: Find the OKE cluster
+        id: cluster
         env:
+          OKE_CLUSTER_OCID: ${{ secrets.OKE_CLUSTER_OCID }}
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+        run: |
+          id="$OKE_CLUSTER_OCID"
+          if [ -z "$id" ]; then
+            id="$(oci ce cluster list --compartment-id "$OCI_COMPARTMENT_OCID" --name "$CLUSTER_NAME" \
+              --lifecycle-state ACTIVE --query 'data[0].id' --raw-output 2>/dev/null || true)"
+          fi
+          if [ -z "$id" ] || [ "$id" = "null" ]; then
+            echo "::error title=No Kubernetes cluster::Cluster '$CLUSTER_NAME' was not found. Run the 'Infrastructure (OCI Terraform)' workflow with action 'apply' first (Actions tab), then re-run this workflow."
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - uses: oracle-actions/configure-kubectl-oke@v1.5.0
+        with:
+          cluster: ${{ steps.cluster.outputs.id }}
+      - name: Deploy
+        id: deploy
+        shell: bash   # = bash -eo pipefail, so a failing deploy is not hidden by "| tee"
+        env:
+          OCI_COMPARTMENT_OCID: ${{ secrets.OCI_COMPARTMENT_OCID }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
+          BIZOPS_ADMIN_API_KEY: ${{ secrets.BIZOPS_ADMIN_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OCI_VAULT_OCID: ${{ secrets.OCI_VAULT_OCID }}
           SECRET_PREFIX: ${{ vars.OCI_SECRET_PREFIX }}
-          OCIR_AUTH_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
-          REPORTS_BUCKET: ${{ vars.OCI_REPORTS_BUCKET }}
+          REPORTS_BUCKET: ${{ vars.OCI_REPORTS_BUCKET || 'bizops-prod-reports' }}
+          IMAGE: ${{ needs.build-push.outputs.image }}
         run: |
-          bash deploy/scripts/deploy_oke.sh production "${{ needs.build-push.outputs.image }}"
+          if [ "$OCI_PROFILE" = "free" ]; then
+            bash deploy/scripts/deploy_oke_free.sh "$IMAGE" | tee /tmp/deploy.log
+          else
+            bash deploy/scripts/deploy_oke.sh production "$IMAGE" | tee /tmp/deploy.log
+          fi
+          url="$(command grep -o 'Public HTTPS URL: .*' /tmp/deploy.log | tail -1 | cut -d' ' -f4 || true)"
+          echo "url=${url}" >> "$GITHUB_OUTPUT"

@@ -86,7 +86,7 @@ locals {
 }
 
 resource "oci_monitoring_alarm" "this" {
-  for_each              = local.alarms
+  for_each              = { for k, v in local.alarms : k => v if !(local.free && v.namespace == "oci_postgresql") }
   compartment_id        = var.compartment_ocid
   metric_compartment_id = var.compartment_ocid
   display_name          = "${local.name}-${each.key}"

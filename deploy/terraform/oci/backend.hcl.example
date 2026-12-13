@@ -1,12 +1,8 @@
 # terraform init -backend-config=backend.hcl
-bucket                      = "bizops-terraform-state"
-key                         = "bizops/prod/terraform.tfstate"
-region                      = "uk-london-1"
-endpoints                   = { s3 = "https://<namespace>.compat.objectstorage.uk-london-1.oraclecloud.com" }
-skip_region_validation      = true
-skip_credentials_validation = true
-skip_requesting_account_id  = true
-skip_metadata_api_check     = true
-skip_s3_checksum            = true
-use_path_style              = true
-# access_key / secret_key: an OCI "Customer Secret Key" (set via AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)
+# The bucket must exist (the Infrastructure workflow creates it automatically).
+bucket              = "bizops-terraform-state"
+namespace           = "<your object storage namespace>"   # oci os ns get
+region              = "uk-london-1"
+key                 = "bizops/terraform.tfstate"
+auth                = "APIKey"
+config_file_profile = "DEFAULT"

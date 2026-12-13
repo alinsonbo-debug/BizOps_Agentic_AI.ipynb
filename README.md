@@ -34,7 +34,7 @@ flowchart LR
 | ② CI/CD | [`.github/workflows/`](.github/workflows): `ci.yml`, `cd-oci.yml`, `infra-oci.yml` |
 | ③ Docker | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml); public image [`bashir113/bizops-agentic`](https://hub.docker.com/r/bashir113/bizops-agentic) |
 | ④–⑥ OCI: OCIR, OKE, PostgreSQL, Object Storage, Vault, API Gateway, LB, DNS, Logging, Monitoring, autoscaling | [`deploy/terraform/oci/`](deploy/terraform/oci) (44 resources), [`deploy/k8s/`](deploy/k8s) |
-| Testing | [`tests/`](tests): 134 tests, each run against SQLite **and** PostgreSQL |
+| Testing | [`tests/`](tests): 135 tests, each run against SQLite **and** PostgreSQL |
 | V-Model documentation | [`docs/`](docs) |
 
 ## Application architecture
@@ -61,7 +61,7 @@ API keys and roles, rate limits, then the **input guard** (PII redaction, prompt
 | **Local, production-like (PostgreSQL)** | `docker compose up --build` |
 | **Published image (Docker Hub)** | `docker pull bashir113/bizops-agentic:latest` (available after the first release pipeline run) |
 | **Tests** | `pytest -q`; on PostgreSQL: `BIZOPS_TEST_DATABASE_URL=postgresql://... pytest -q` |
-| **OCI** | Follow [docs/08_cloud_deployment_oci.md](docs/08_cloud_deployment_oci.md) §8.4: Terraform, then GitHub secrets, then push to `main` |
+| **OCI, free tier (≈ $0)** | GitHub **Actions** → *Infrastructure (OCI Terraform)* → **apply**, then *CD* → run. Details in [docs/08](docs/08_cloud_deployment_oci.md) §8.0. Remove everything with **destroy** |
 
 Development API keys are `admin-dev-key`, `analyst-dev-key` and `viewer-dev-key`. On OCI, Terraform generates real keys and stores them in OCI Vault.
 
@@ -107,7 +107,7 @@ deploy/
   scripts/deploy_oke.sh  Vault secrets -> k8s, migrate Job, rollout, smoke test, rollback
 .github/workflows/       ci.yml, cd-oci.yml, infra-oci.yml
 scripts/validate_k8s.py  offline Kubernetes schema + hardening validation
-tests/                   134 tests
+tests/                   135 tests
 docs/                    V-Model documentation + cloud deployment guide
 ```
 

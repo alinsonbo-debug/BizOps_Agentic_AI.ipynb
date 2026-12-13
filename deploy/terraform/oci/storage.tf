@@ -8,7 +8,7 @@ resource "oci_objectstorage_bucket" "reports" {
   access_type    = "NoPublicAccess"
   storage_tier   = "Standard"
   versioning     = "Enabled"
-  kms_key_id     = oci_kms_key.main.id
+  kms_key_id     = local.free ? null : oci_kms_key.main[0].id # free: Oracle-managed encryption
   freeform_tags  = local.tags
 
   depends_on = [oci_identity_policy.objectstorage_service] # service must be allowed to use the key first

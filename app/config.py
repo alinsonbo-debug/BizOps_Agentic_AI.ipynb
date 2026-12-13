@@ -69,6 +69,9 @@ MAX_MESSAGES_PER_RECIPIENT_PER_HOUR = int(os.getenv("BIZOPS_MAX_MESSAGES_PER_REC
 OCI_BUCKET = os.getenv("BIZOPS_OCI_BUCKET", "")
 OCI_NAMESPACE = os.getenv("BIZOPS_OCI_NAMESPACE", "")
 OCI_PREFIX = os.getenv("BIZOPS_OCI_PREFIX", "reports").strip("/")
+# Free-tier alternative to workload identity: a bucket pre-authenticated request (PAR) URL ending
+# in "/o/". Objects are uploaded with a plain HTTPS PUT - no OCI credentials inside the cluster.
+ARCHIVE_PAR_URL = os.getenv("BIZOPS_ARCHIVE_PAR_URL", "").strip()
 OCI_AUTH = os.getenv("BIZOPS_OCI_AUTH", "workload_identity")  # workload_identity | instance_principal | config_file
 ARCHIVE_DIR = Path(os.getenv("BIZOPS_ARCHIVE_DIR", BASE_DIR / "data" / "archive"))
 

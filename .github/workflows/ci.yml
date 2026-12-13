@@ -67,7 +67,7 @@ jobs:
       - run: pip install kubernetes-validate jsonpatch PyYAML
       - name: Render overlays with kubectl kustomize
         run: |
-          for env in staging production; do
+          for env in free staging production; do
             kubectl kustomize deploy/k8s/overlays/$env > /tmp/$env.yaml
             echo "$env: $(grep -c '^kind:' /tmp/$env.yaml) objects"
           done

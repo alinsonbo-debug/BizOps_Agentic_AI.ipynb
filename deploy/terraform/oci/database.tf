@@ -1,6 +1,9 @@
-# Data & Storage: OCI Database with PostgreSQL (managed, multi-AD, automated backups).
+# Data & Storage: OCI Database with PostgreSQL (managed, multi-AD, automated backups) - production
+# profile only. The free profile runs PostgreSQL inside the cluster on a free block volume
+# (deploy/k8s/overlays/free/postgres.yaml).
 
 resource "random_password" "db_admin" {
+  count            = local.free ? 0 : 1
   length           = 24
   special          = true
   override_special = "_-#"
@@ -11,6 +14,7 @@ resource "random_password" "db_admin" {
 }
 
 resource "oci_psql_db_system" "main" {
+  count                       = local.free ? 0 : 1
   compartment_id              = var.compartment_ocid
   display_name                = "${local.name}-pg"
   description                 = "BizOps operational database (sales, feedback, reports, agent logs)"
@@ -34,7 +38,7 @@ resource "oci_psql_db_system" "main" {
     username = var.db_admin_username
     password_details {
       password_type = "PLAIN_TEXT"
-      password      = random_password.db_admin.result
+      password      = random_password.db_admin[0].result
     }
   }
 
@@ -54,7 +58,7 @@ resource "oci_psql_db_system" "main" {
 }
 
 locals {
-  db_host = oci_psql_db_system.main.network_details[0].primary_db_endpoint_private_ip
-  database_url = format("postgresql://%s:%s@%s:5432/postgres?sslmode=require",
-  var.db_admin_username, urlencode(random_password.db_admin.result), local.db_host)
+  db_host = local.free ? "bizops-postgres (in-cluster)" : oci_psql_db_system.main[0].network_details[0].primary_db_endpoint_private_ip
+  database_url = local.free ? "" : format("postgresql://%s:%s@%s:5432/postgres?sslmode=require",
+  var.db_admin_username, urlencode(random_password.db_admin[0].result), local.db_host)
 }

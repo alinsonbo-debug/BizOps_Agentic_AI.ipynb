@@ -15,6 +15,16 @@ variable "region" {
   description = "OCI region identifier."
 }
 
+variable "profile" {
+  type        = string
+  default     = "free"
+  description = "free = Always Free resources only (basic OKE cluster, Arm nodes, in-cluster PostgreSQL, no Vault); production = enhanced OKE, managed PostgreSQL, Vault, autoscaler."
+  validation {
+    condition     = contains(["free", "production"], var.profile)
+    error_message = "profile must be \"free\" or \"production\"."
+  }
+}
+
 variable "project" {
   type    = string
   default = "bizops"
@@ -209,6 +219,6 @@ variable "alert_email" {
 
 variable "cicd_group_name" {
   type        = string
-  default     = "bizops-cicd"
-  description = "Existing IAM group of the GitHub Actions deploy user."
+  default     = ""
+  description = "Existing IAM group of a dedicated GitHub Actions deploy user. Empty = skip (the deploy user is an administrator)."
 }

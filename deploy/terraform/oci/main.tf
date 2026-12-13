@@ -15,6 +15,7 @@ data "oci_core_services" "all" {
 }
 
 locals {
+  free      = var.profile == "free"
   name      = "${var.project}-${var.environment}"
   ads       = [for ad in data.oci_identity_availability_domains.ads.availability_domains : ad.name]
   namespace = data.oci_objectstorage_namespace.ns.namespace

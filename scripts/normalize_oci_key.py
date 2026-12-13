@@ -13,6 +13,8 @@ file (argv[1]) for tools that need a key file (Terraform provider).
 Also normalises RAW_FINGERPRINT (if set) -> OCI_CLI_FINGERPRINT: accepts upper case, a
 leading "fingerprint=", spaces/dashes and missing colons.
 `--fingerprint-only` prints the cleaned fingerprint (not a secret) and exits.
+`--config` (with a key-file path) also writes ~/.oci/config for the OCI CLI / Terraform, using
+OCI_CLI_USER, OCI_CLI_TENANCY and OCI_CLI_REGION from the environment.
 """
 from __future__ import annotations
 
@@ -87,12 +89,24 @@ def main() -> int:
             fh.write(f"OCI_CLI_KEY_CONTENT<<{delim}\n{key}{delim}\n")
             if fp:
                 fh.write(f"OCI_CLI_FINGERPRINT={fp}\n")
-    if len(sys.argv) > 1:
-        path = os.path.expanduser(sys.argv[1])
+    paths = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if paths:
+        path = os.path.expanduser(paths[0])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
             fh.write(key)
         os.chmod(path, 0o600)
+        if "--config" in sys.argv:
+            cfg = os.path.expanduser("~/.oci/config")
+            os.makedirs(os.path.dirname(cfg), exist_ok=True)
+            with open(cfg, "w") as fh:
+                fh.write("[DEFAULT]\n"
+                         f"user={os.environ.get('OCI_CLI_USER', '').strip()}\n"
+                         f"fingerprint={fp or os.environ.get('OCI_CLI_FINGERPRINT', '').strip()}\n"
+                         f"tenancy={os.environ.get('OCI_CLI_TENANCY', '').strip()}\n"
+                         f"region={os.environ.get('OCI_CLI_REGION', '').strip()}\n"
+                         f"key_file={path}\n")
+            os.chmod(cfg, 0o600)
     print("OCI private key normalised OK" + (f"; fingerprint normalised (ends ...{fp[-5:]})" if fp else ""))
     return 0
 

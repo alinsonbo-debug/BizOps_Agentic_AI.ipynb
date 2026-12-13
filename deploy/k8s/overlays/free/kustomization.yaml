@@ -1,0 +1,69 @@
+# Free-tier profile: one environment on a basic OKE cluster with Always Free Arm nodes.
+# PostgreSQL runs in the cluster on a 50 GB block volume; the load balancer uses the free 10 Mbps shape.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: bizops
+resources:
+  - namespace.yaml
+  - ../../base
+  - postgres.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/instance: free
+    includeSelectors: false
+configMapGenerator:
+  - name: bizops-config
+    behavior: merge
+    envs:
+      - config.env          # the deploy workflow appends region / namespace values here
+patches:
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: bizops-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3
+  - target:
+      kind: PodDisruptionBudget
+      name: bizops-api
+    patch: |-
+      - op: remove
+        path: /spec/minAvailable
+      - op: add
+        path: /spec/maxUnavailable
+        value: 1
+  - target:
+      kind: Deployment
+      name: bizops-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 200m
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 384Mi
+  - target:
+      kind: Service
+      name: bizops-api
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/service.beta.kubernetes.io~1oci-load-balancer-shape-flex-max
+        value: "10"
+  - target:
+      kind: Job
+      name: bizops-migrate
+    patch: |-
+      - op: replace
+        path: /spec/backoffLimit
+        value: 6
+images:
+  - name: bizops-api
+    newName: bizops-api
+    newTag: latest

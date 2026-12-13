@@ -4,12 +4,39 @@ How the platform is built, deployed and scaled. The structure mirrors the "GitHu
 
 ```mermaid
 flowchart LR
-  S1["① GitHub<br/>Develop<br/>source · version control · PRs"] --> S2["② GitHub Actions<br/>Automate build &amp; test<br/>134 tests × SQLite+PostgreSQL"]
+  S1["① GitHub<br/>Develop<br/>source · version control · PRs"] --> S2["② GitHub Actions<br/>Automate build &amp; test<br/>135 tests × SQLite+PostgreSQL"]
   S2 --> S3["③ Docker<br/>Package<br/>multi-stage, non-root image"]
   S3 --> S4["④ OCI Container Registry<br/>Store securely<br/>private repo, SHA tags, scan"]
   S4 --> S5["⑤ OCI / OKE<br/>Deploy &amp; run<br/>Kubernetes, PostgreSQL, Vault"]
   S5 --> S6["⑥ Monitor &amp; scale<br/>Logging, alarms, HPA,<br/>Cluster Autoscaler"]
 ```
+
+## 8.0 Deployment profiles: free tier (default) or production
+
+| | **Free-tier profile** (`OCI_PROFILE=free`, default) | **Production profile** (`OCI_PROFILE=production`) |
+|---|---|---|
+| Kubernetes | OKE **basic** cluster (no control-plane fee) | OKE enhanced cluster (SLA, add-ons, workload identity) |
+| Worker nodes | 2 × Ampere A1 Arm (2 OCPU, 12 GB): the Always Free A1 allowance | 3 × E5 x86 + managed Cluster Autoscaler |
+| Database | PostgreSQL 16 **in the cluster** on a 50 GB block volume | OCI Database with PostgreSQL (2 instances, daily backups) |
+| Secrets | GitHub secrets + values generated once in the cluster | OCI Vault |
+| Report archive | Bucket pre-authenticated link (no keys in pods) | Workload identity |
+| Load balancer | Always Free 10 Mbps flexible LB | Flexible 10–100 Mbps |
+| Environments | one (`bizops` namespace) | staging + production |
+| Images | multi-arch (Arm + x86) | x86 |
+| Expected cost | **≈ $0** within Always Free limits (registry pruned to 6 images) | see Oracle's Cost Estimator |
+
+What the free profile gives up: automatic *node* scaling (pods still autoscale with the HPA), managed database backups and HA, and keyless OCI access from pods. The application code, guardrails, CI/CD and architecture are identical.
+
+### Free-tier quick start (everything runs from GitHub)
+1. **One more GitHub secret:** `BIZOPS_ADMIN_API_KEY` = a password you choose (12+ characters). It's the admin key you type into the dashboard. Optional: `ALERT_EMAIL` (alarm emails), `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (LLM mode).
+2. **Create the infrastructure:** **Actions** tab → **Infrastructure (OCI Terraform)** → **Run workflow** → action **plan** (preview, changes nothing). Then run it again with **apply**, which takes about 15–20 minutes. The summary lists the cluster, bucket and gateway.
+3. **Deploy the app:** **Actions** → **CD - build, push to OCIR, deploy to OKE** → **Run workflow** (pushes to `main` also deploy). The first deploy takes about 30–40 minutes, because it builds the image for Arm and creates the database volume. The run summary shows the **HTTPS dashboard URL**.
+4. Open the URL and enter your `BIZOPS_ADMIN_API_KEY`.
+5. **When you're finished (e.g. after marking):** **Infrastructure** → **Run workflow** → **destroy**. It removes the cluster, load balancer, volumes, gateway route, bucket contents and network.
+
+**Safety net:** in the Oracle console, go to **Billing & Cost Management → Budgets**, create a budget of e.g. £1 with an alert at 100%, and you'll get an email if anything ever starts costing money.
+
+**If apply fails with "Out of host capacity":** free Arm capacity in a region is sometimes exhausted. Re-run **apply** later; it continues where it stopped.
 
 ## 8.1 The six steps, and where each one lives in this repo
 

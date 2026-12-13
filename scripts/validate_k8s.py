@@ -118,6 +118,6 @@ def check_overlay(name: str) -> int:
 
 
 if __name__ == "__main__":
-    total = sum(check_overlay(n) for n in ("staging", "production"))
+    total = sum(check_overlay(n) for n in ("free", "staging", "production"))
     print("OK" if not total else f"{total} problem(s)")
     sys.exit(1 if total else 0)
