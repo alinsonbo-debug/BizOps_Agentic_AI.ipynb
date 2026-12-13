@@ -115,6 +115,25 @@ jobs:
             echo "Next: run the **CD - build, push to OCIR, deploy to OKE** workflow (or push to main)."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Explain a failed apply (Oracle's detailed errors)
+        if: failure() && inputs.action == 'apply'
+        run: |
+          set +e
+          for np in $(oci ce node-pool list --compartment-id "$TF_VAR_compartment_ocid" --all \
+                       --query 'data[].id' --raw-output 2>/dev/null | tr -d '[]", '); do
+            echo "== node pool $np"
+            oci ce node-pool get --node-pool-id "$np" \
+              --query 'data.{state:"lifecycle-state",details:"lifecycle-details",nodes:nodes[].{ad:"availability-domain",state:"lifecycle-state",details:"lifecycle-details",error:"node-error"}}'
+          done
+          for wr in $(oci ce work-request list --compartment-id "$TF_VAR_compartment_ocid" --status FAILED --all \
+                       --query 'data[:3].id' --raw-output 2>/dev/null | tr -d '[]", '); do
+            echo "== failed work request $wr"
+            oci ce work-request-error list --work-request-id "$wr" --all --query 'data[].message'
+          done
+          echo "== Arm (A1) service limits and usage"
+          oci limits resource-availability get --service-name compute --limit-name standard-a1-core-count \
+            --compartment-id "$TF_VAR_tenancy_ocid" --availability-domain "$(oci iam availability-domain list --query 'data[0].name' --raw-output)" 2>&1 | head -20
+
       # ---------------------------------------------------------------- destroy
       # Resources created outside Terraform (by Kubernetes or the deploy pipeline) must go first,
       # otherwise subnets/buckets cannot be deleted.
