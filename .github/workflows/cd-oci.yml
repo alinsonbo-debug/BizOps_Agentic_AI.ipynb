@@ -33,7 +33,6 @@ concurrency:
 env:
   OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
   OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
-  OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
   OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
   REPO_NAME: bizops/bizops-api
 
@@ -52,9 +51,10 @@ jobs:
       image: ${{ steps.meta.outputs.image }}
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare OCI API key (repairs common paste problems)
+      - name: Prepare OCI API key + fingerprint (repairs common paste problems)
         env:
           RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+          RAW_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
         run: python3 scripts/normalize_oci_key.py
 
       - name: Verify OCI credentials (plain-English diagnosis)
@@ -137,9 +137,10 @@ jobs:
     environment: staging
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare OCI API key (repairs common paste problems)
+      - name: Prepare OCI API key + fingerprint (repairs common paste problems)
         env:
           RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+          RAW_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
         run: python3 scripts/normalize_oci_key.py
       - uses: oracle-actions/configure-kubectl-oke@v1.5.0
         with:
@@ -173,9 +174,10 @@ jobs:
       url: ${{ vars.PRODUCTION_URL }}
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare OCI API key (repairs common paste problems)
+      - name: Prepare OCI API key + fingerprint (repairs common paste problems)
         env:
           RAW_KEY: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+          RAW_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
         run: python3 scripts/normalize_oci_key.py
       - uses: oracle-actions/configure-kubectl-oke@v1.5.0
         with:

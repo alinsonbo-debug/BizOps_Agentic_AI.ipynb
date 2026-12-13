@@ -1,6 +1,6 @@
 # 5. Testing and validation report
 
-Run with `pytest -q`. Current result: **123 passed on SQLite and 123 passed on PostgreSQL 16** (`BIZOPS_TEST_DATABASE_URL=...`), in about 3–6 s. CI runs the suite against both engines (Python 3.11 and 3.12) on every push, then builds and smoke-tests the container, validates the Kubernetes manifests and runs `terraform validate`.
+Run with `pytest -q`. Current result: **134 passed on SQLite and 134 passed on PostgreSQL 16** (`BIZOPS_TEST_DATABASE_URL=...`), in about 3–6 s. CI runs the suite against both engines (Python 3.11 and 3.12) on every push, then builds and smoke-tests the container, validates the Kubernetes manifests and runs `terraform validate`.
 
 ## 5.1 Test levels (V-Model right-hand side)
 | Level | Verifies | Suite | Tests |

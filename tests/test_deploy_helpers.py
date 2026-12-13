@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from normalize_oci_key import normalise  # noqa: E402
+from normalize_oci_key import normalise, normalise_fingerprint  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -45,3 +45,19 @@ def test_rejects_invalid(bad, msg):
 def test_rejects_public_key(keys):
     with pytest.raises(ValueError, match="PUBLIC key"):
         normalise(keys[1])
+
+
+FP = "dc:15:bc:3a:eb:be:b9:24:c5:c8:91:fe:b0:17:aa:7d"
+
+
+@pytest.mark.parametrize("raw", [FP, FP.upper(), f"fingerprint={FP}", f"  {FP}\n", FP.replace(":", ""),
+                                 FP.replace(":", " "), f'"{FP}"'])
+def test_fingerprint_repaired(raw):
+    assert normalise_fingerprint(raw) == FP
+
+
+@pytest.mark.parametrize("raw,msg", [("", "empty"), ("ocid1.user.oc1..aaaa", "OCID"),
+                                     ("-----BEGIN PRIVATE KEY-----", "private key"), ("12:34", "characters long")])
+def test_fingerprint_rejected_with_reason(raw, msg):
+    with pytest.raises(ValueError, match=msg):
+        normalise_fingerprint(raw)

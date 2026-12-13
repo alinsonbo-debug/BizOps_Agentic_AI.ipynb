@@ -81,8 +81,9 @@ def main() -> int:
     try:
         computed = key_fingerprint(pem)
         report(computed == env.get("OCI_CLI_FINGERPRINT", "").strip(), "Fingerprint matches the private key",
-               f"the key's real fingerprint ends in ...{computed[-5:]}; OCI_CLI_FINGERPRINT holds a different "
-               "value. Update OCI_CLI_FINGERPRINT (or the key) so both come from the SAME API key")
+               f"the private key's fingerprint ends in ...{computed[-5:]}, but OCI_CLI_FINGERPRINT ends in "
+               f"...{env.get('OCI_CLI_FINGERPRINT', '').strip()[-5:]}. They must come from the SAME API key: use "
+               "the fingerprint shown next to this key in Oracle console > My profile > API keys")
     except Exception as e:  # noqa: BLE001
         report(False, "Private key readable", f"{type(e).__name__} - re-paste the whole .pem private key file")
 
