@@ -40,9 +40,10 @@ if [ ! -f /swapfile ]; then
   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
   echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
-firewall-cmd --permanent --add-port=80/tcp || true
-firewall-cmd --reload || true
-command -v podman || dnf -y install podman || yum -y install podman
+# firewall-cmd hangs on D-Bus during first boot on these images, so the host firewall is switched off;
+# the VCN security list already allows only TCP 80 from the internet (no SSH, nothing else).
+timeout 120 systemctl disable --now firewalld || true
+command -v podman || timeout 1500 dnf -y install podman || timeout 1500 yum -y install podman
 cat > /etc/systemd/system/bizops.service <<'UNIT'
 [Unit]
 Description=BizOps Agentic AI demo
