@@ -178,8 +178,13 @@ destroy() {
   vm="$(find_vm)"
   if [ -n "$vm" ]; then
     echo "Terminating server"
-    oci compute instance terminate --instance-id "$vm" --preserve-boot-volume false --force \
-      --wait-for-state TERMINATED --max-wait-seconds 900 >/dev/null || true
+    oci compute instance terminate --instance-id "$vm" --preserve-boot-volume false --force >/dev/null
+    for _ in $(seq 1 60); do
+      st="$(oci compute instance get --instance-id "$vm" --query 'data."lifecycle-state"' --raw-output 2>/dev/null || echo TERMINATED)"
+      echo "  server state: $st"
+      [ "$st" = "TERMINATED" ] && break
+      sleep 15
+    done
   fi
   vcn="$(find_vcn)"
   if [ -n "$vcn" ]; then
