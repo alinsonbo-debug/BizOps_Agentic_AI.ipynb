@@ -62,6 +62,7 @@ API keys and roles, rate limits, then the **input guard** (PII redaction, prompt
 | **Published image (Docker Hub)** | `docker pull bashir113/bizops-agentic:latest` (available after the first release pipeline run) |
 | **Tests** | `pytest -q`; on PostgreSQL: `BIZOPS_TEST_DATABASE_URL=postgresql://... pytest -q` |
 | **OCI, free tier (≈ $0)** | GitHub **Actions** → *Infrastructure (OCI Terraform)* → **apply**, then *CD* → run. Details in [docs/08](docs/08_cloud_deployment_oci.md) §8.0. Remove everything with **destroy** |
+| **OCI demo server (Always Free AMD VM)** | GitHub **Actions** → *Demo server (OCI Always Free)* → **create**; the run prints the public URL. **destroy** removes it |
 
 Development API keys are `admin-dev-key`, `analyst-dev-key` and `viewer-dev-key`. On OCI, Terraform generates real keys and stores them in OCI Vault.
 

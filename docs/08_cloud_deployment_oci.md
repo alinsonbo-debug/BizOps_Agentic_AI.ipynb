@@ -38,6 +38,13 @@ What the free profile gives up: automatic *node* scaling (pods still autoscale w
 
 **If apply fails with "Out of host capacity":** free Arm capacity in a region is sometimes exhausted. Re-run **apply** later; it continues where it stopped.
 
+### Fallback: public demo on one Always Free AMD server
+When Oracle has no free Arm capacity for the OKE worker nodes (as in uk-london-1, Dec 2026: "Out of host capacity"),
+**Actions → Demo server (OCI Always Free) → create** runs the same Docker image on one `VM.Standard.E2.1.Micro`
+(1 OCPU, 1 GB, Always Free) in its own small VCN that allows only TCP 80. Cloud-init adds swap, installs podman and runs
+the image as a systemd service. The first start takes about 45–60 minutes on this tiny server (package install + image pull);
+the run summary prints `http://<public-ip>/`. `status` shows the URL, `logs` shows the boot console, `destroy` removes it.
+
 ## 8.1 The six steps, and where each one lives in this repo
 
 | # | Picture | What happens here | Files |
