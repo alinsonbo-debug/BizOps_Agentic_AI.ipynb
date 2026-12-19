@@ -162,6 +162,15 @@ status() {
   fi
 }
 
+logs() {   # the server's boot console (cloud-init, podman pull, app start) - no SSH needed
+  vm="$(find_vm)"; [ -n "$vm" ] || { echo "No demo server exists."; return 0; }
+  ch="$(oci compute console-history capture --instance-id "$vm" --wait-for-state SUCCEEDED --query 'data.id' --raw-output)"
+  oci compute console-history get-content --instance-console-history-id "$ch" --length 10000000 --file /tmp/console.txt >/dev/null
+  # drop ANSI codes, keep the useful lines
+  sed 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/console.txt | grep -aiE 'cloud-init|podman|bizops|swap|firewall|error|fail|denied|oom|killed|uvicorn|startup' | tail -80
+  oci compute console-history delete --instance-console-history-id "$ch" --force >/dev/null || true
+}
+
 destroy() {
   vm="$(find_vm)"
   if [ -n "$vm" ]; then
@@ -188,5 +197,6 @@ case "$ACTION" in
   create) create ;;
   status) status ;;
   destroy) destroy ;;
-  *) echo "usage: $0 create|status|destroy"; exit 2 ;;
+  logs) logs ;;
+  *) echo "usage: $0 create|status|logs|destroy"; exit 2 ;;
 esac
