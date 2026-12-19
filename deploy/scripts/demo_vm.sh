@@ -167,7 +167,9 @@ logs() {   # the server's boot console (cloud-init, podman pull, app start) - no
   ch="$(oci compute console-history capture --instance-id "$vm" --wait-for-state SUCCEEDED --query 'data.id' --raw-output)"
   oci compute console-history get-content --instance-console-history-id "$ch" --length 10000000 --file /tmp/console.txt >/dev/null
   # drop ANSI codes, keep the useful lines
-  sed 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/console.txt | grep -aiE 'cloud-init|podman|bizops|swap|firewall|error|fail|denied|oom|killed|uvicorn|startup' | tail -80
+  sed 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/console.txt | grep -aiE 'cloud-init|podman|bizops|swap|firewall|error|fail|denied|oom|killed|uvicorn|startup' | tail -40
+  echo "----- last 60 console lines -----"
+  sed 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/console.txt | tail -60
   oci compute console-history delete --instance-console-history-id "$ch" --force >/dev/null || true
 }
 
