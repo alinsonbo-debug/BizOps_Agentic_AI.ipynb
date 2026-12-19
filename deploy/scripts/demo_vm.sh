@@ -184,7 +184,12 @@ destroy() {
   vcn="$(find_vcn)"
   if [ -n "$vcn" ]; then
     s="$(find_by_name subnet "$vcn" "$NAME-subnet")"
-    [ -n "$s" ] && oci network subnet delete --subnet-id "$s" --force --wait-for-state TERMINATED >/dev/null
+    if [ -n "$s" ]; then   # the VM's network card can take a minute or two to be released after termination
+      for _ in $(seq 1 20); do
+        oci network subnet delete --subnet-id "$s" --force --wait-for-state TERMINATED >/dev/null 2>&1 && break
+        sleep 15
+      done
+    fi
     r="$(find_by_name route-table "$vcn" "$NAME-rt")"
     [ -n "$r" ] && oci network route-table delete --rt-id "$r" --force --wait-for-state TERMINATED >/dev/null
     g="$(find_by_name internet-gateway "$vcn" "$NAME-igw")"
