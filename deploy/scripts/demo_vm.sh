@@ -43,7 +43,9 @@ fi
 # firewall-cmd hangs on D-Bus during first boot on these images, so the host firewall is switched off;
 # the VCN security list already allows only TCP 80 from the internet (no SSH, nothing else).
 timeout 120 systemctl disable --now firewalld || true
-command -v podman || timeout 1500 dnf -y install podman || timeout 1500 yum -y install podman
+# Only the two repositories podman needs: parsing all ~9 enabled repos takes 25+ minutes on 1 GB of RAM
+command -v podman || timeout 3000 dnf -y --setopt=install_weak_deps=False --disablerepo='*' \
+  --enablerepo=ol8_baseos_latest --enablerepo=ol8_appstream install podman
 cat > /etc/systemd/system/bizops.service <<'UNIT'
 [Unit]
 Description=BizOps Agentic AI demo
@@ -130,8 +132,8 @@ create() {
   ip="$(vm_ip "$vm")"
   echo "Server running: public IP $ip"
 
-  echo "== waiting for the app (first start installs podman and pulls the image: about 5-15 minutes)"
-  for i in $(seq 1 90); do
+  echo "== waiting for the app (first start installs podman and pulls the image: about 10-25 minutes)"
+  for i in $(seq 1 150); do
     if curl -fsS --max-time 5 "http://$ip/health" >/dev/null 2>&1; then
       echo "App is up after ~$((i * 10)) s"
       curl -fsS "http://$ip/health"; echo
@@ -146,7 +148,7 @@ create() {
     fi
     sleep 10
   done
-  echo "::error::Server is running ($ip) but the app did not answer within 15 minutes. Re-run 'status' in a few minutes; if it still fails, run 'destroy' then 'create'."
+  echo "::error::Server is running ($ip) but the app did not answer within 25 minutes. Re-run 'status' in a few minutes; if it still fails, run 'destroy' then 'create'."
   exit 1
 }
 
